@@ -4,7 +4,9 @@
   "references": [
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
-    "LoketNusantara.Core"
+    "LoketNusantara.Core",
+    "LoketNusantara.Voice",
+    "LoketNusantara.Editor"
   ],
   "includePlatforms": [
     "Editor"

@@ -1,0 +1,17 @@
+{
+  "name": "LoketNusantara.Voice",
+  "rootNamespace": "LoketNusantara.Voice",
+  "references": [
+    "LoketNusantara.Core",
+    "com.whisper.unity"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
