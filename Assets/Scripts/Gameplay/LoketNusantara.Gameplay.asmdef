@@ -1,0 +1,20 @@
+{
+  "name": "LoketNusantara.Gameplay",
+  "rootNamespace": "LoketNusantara.Gameplay",
+  "references": [
+    "LoketNusantara.Core",
+    "LoketNusantara.Voice",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro",
+    "com.whisper.unity"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

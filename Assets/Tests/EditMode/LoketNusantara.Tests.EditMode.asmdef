@@ -6,7 +6,10 @@
     "UnityEditor.TestRunner",
     "LoketNusantara.Core",
     "LoketNusantara.Voice",
-    "LoketNusantara.Editor"
+    "LoketNusantara.Gameplay",
+    "LoketNusantara.Editor",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
   ],
   "includePlatforms": [
     "Editor"

@@ -3,7 +3,11 @@
   "rootNamespace": "LoketNusantara.Editor",
   "references": [
     "LoketNusantara.Core",
-    "LoketNusantara.Voice"
+    "LoketNusantara.Voice",
+    "LoketNusantara.Gameplay",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro",
+    "com.whisper.unity"
   ],
   "includePlatforms": [
     "Editor"
