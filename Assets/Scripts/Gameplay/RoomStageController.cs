@@ -39,6 +39,14 @@ namespace LoketNusantara.Gameplay
         public Transform DoorSpawnTransform => _doorLoket;
         public Transform NpcChairTransform => _npcChair;
 
+        private void Awake()
+        {
+            if (_npcChair == null)
+            {
+                BindRoomHierarchy(transform);
+            }
+        }
+
         public void BindRoomHierarchy(Transform roomRoot)
         {
             if (roomRoot == null)

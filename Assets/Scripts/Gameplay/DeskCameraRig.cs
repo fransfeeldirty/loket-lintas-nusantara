@@ -6,8 +6,8 @@ namespace LoketNusantara.Gameplay
     {
         private const float MaxParallaxDegrees = 5f;
 
-        private Vector3 _doorLookTarget = new Vector3(-0.9f, 1.35f, 2.3f);
-        private Vector3 _seatedNpcLookTarget = new Vector3(0f, 1.25f, 0.95f);
+        [SerializeField] private Vector3 _doorLookTarget = new Vector3(-0.9f, 1.35f, 2.3f);
+        [SerializeField] private Vector3 _seatedNpcLookTarget = new Vector3(0f, 1.25f, 0.95f);
 
         public bool ReducedMotion { get; set; }
         public Quaternion TargetBaseRotation { get; private set; } = Quaternion.identity;

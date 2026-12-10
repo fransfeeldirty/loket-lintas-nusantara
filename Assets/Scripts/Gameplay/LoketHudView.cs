@@ -76,6 +76,18 @@ namespace LoketNusantara.Gameplay
         public event Action OnReturnToMainMenuRequested;
         public event Action OnQuitRequested;
 
+        private void Awake()
+        {
+            if (Application.isPlaying && _startShiftButton == null)
+            {
+                Canvas canvas = GetComponent<Canvas>();
+                if (canvas != null)
+                {
+                    BuildRuntimeUi(canvas);
+                }
+            }
+        }
+
         public void BuildRuntimeUi(Canvas rootCanvas)
         {
             if (rootCanvas == null)

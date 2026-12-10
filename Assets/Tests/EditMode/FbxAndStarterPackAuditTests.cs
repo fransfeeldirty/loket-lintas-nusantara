@@ -121,5 +121,20 @@ namespace LoketNusantara.Tests.EditMode
                 }
             }
         }
+
+        [Test]
+        public void MainSceneAndScripts_ExistAreWiredAndContainZeroEmDashes()
+        {
+            Assert.IsTrue(File.Exists("Assets/Scenes/LoketMain.unity"), "LoketMain.unity missing");
+            Assert.IsTrue(File.Exists("Assets/StreamingAssets/Whisper/ggml-tiny.bin"), "ggml-tiny.bin missing");
+            Assert.GreaterOrEqual(EditorBuildSettings.scenes.Length, 1, "No scenes registered in EditorBuildSettings");
+            Assert.AreEqual("Assets/Scenes/LoketMain.unity", EditorBuildSettings.scenes[0].path);
+
+            foreach (string csFile in Directory.GetFiles("Assets/Scripts", "*.cs", SearchOption.AllDirectories))
+            {
+                string text = File.ReadAllText(csFile);
+                Assert.IsFalse(text.Contains('\u2014') || text.Contains('\u2013'), $"Forbidden dash in {csFile}");
+            }
+        }
     }
 }
