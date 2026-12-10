@@ -1,0 +1,18 @@
+{
+  "name": "LoketNusantara.Editor",
+  "rootNamespace": "LoketNusantara.Editor",
+  "references": [
+    "LoketNusantara.Core"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
