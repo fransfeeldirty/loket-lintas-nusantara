@@ -2,7 +2,8 @@
   "name": "LoketNusantara.Editor",
   "rootNamespace": "LoketNusantara.Editor",
   "references": [
-    "LoketNusantara.Core"
+    "LoketNusantara.Core",
+    "LoketNusantara.Voice"
   ],
   "includePlatforms": [
     "Editor"

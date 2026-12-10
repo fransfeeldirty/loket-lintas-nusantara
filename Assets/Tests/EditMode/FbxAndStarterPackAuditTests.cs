@@ -1,3 +1,6 @@
+using System.IO;
+using LoketNusantara.Core;
+using LoketNusantara.Editor;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -61,6 +64,61 @@ namespace LoketNusantara.Tests.EditMode
             {
                 var prop = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Props/{propName}.prefab");
                 Assert.IsNotNull(prop, $"Missing {propName}.prefab");
+            }
+        }
+
+        [Test]
+        public void StarterPackTribeProfiles_ContainSixCompleteTribesWithValidAudioPanoramasProsodyAndNoEmDashes()
+        {
+            TribeProfile[] tribes = Resources.LoadAll<TribeProfile>("Tribes");
+            Assert.AreEqual(6, tribes.Length, "Expected 6 TribeProfile assets in Resources/Tribes");
+
+            foreach (var t in tribes)
+            {
+                Assert.IsNotNull(t.npcPrefab, t.tribeId);
+                Assert.IsNotNull(t.deskPropPrefab, t.tribeId);
+                Assert.IsNotNull(t.panoramaTexture, t.tribeId);
+                Assert.IsNotNull(t.entranceStingClip, t.tribeId);
+                Assert.IsNotNull(t.greetingClip, t.tribeId);
+                Assert.IsNotNull(t.passPraiseClip, t.tribeId);
+                Assert.IsNotNull(t.failTeaseClip, t.tribeId);
+                Assert.GreaterOrEqual(t.challengePhrases.Count, 6, t.tribeId);
+                Assert.IsFalse(t.greetingSubtitle.Contains('\u2014') || t.greetingSubtitle.Contains('\u2013'));
+                Assert.IsFalse(t.passSubtitle.Contains('\u2014') || t.passSubtitle.Contains('\u2013'));
+                Assert.IsFalse(t.failSubtitle.Contains('\u2014') || t.failSubtitle.Contains('\u2013'));
+
+                foreach (var p in t.challengePhrases)
+                {
+                    Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
+                    Assert.IsFalse(p.isHumanRecorded, p.phraseId);
+                    Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
+                    Assert.Greater(p.bakedProsody.normalizedPitch.Length, 10, p.phraseId);
+                    Assert.IsFalse(p.targetPhrase.Contains('\u2014') || p.targetPhrase.Contains('\u2013'));
+                }
+            }
+
+            TribeProfile tempClone = Object.Instantiate(tribes[0]);
+            tempClone.tribeId = "TempRecorderTest";
+            string tempWavPath = "Assets/Audio/Voices/TempRecorderTest/temp_recorder_test.wav";
+            try
+            {
+                float[] humanPcm = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 1.2f, 130f, 205f, 145f);
+                ReferenceVoiceRecorderWindow.SaveRecordedClipAndBakeProsody(
+                    tempClone,
+                    phraseIndex: 0,
+                    humanPcm,
+                    overrideAssetWavPath: tempWavPath);
+                Assert.IsTrue(tempClone.challengePhrases[0].isHumanRecorded);
+                Assert.IsNotNull(tempClone.challengePhrases[0].referenceVoiceClip);
+                Assert.IsTrue(tempClone.challengePhrases[0].bakedProsody.IsValid);
+            }
+            finally
+            {
+                Object.DestroyImmediate(tempClone);
+                if (File.Exists(tempWavPath))
+                {
+                    AssetDatabase.DeleteAsset("Assets/Audio/Voices/TempRecorderTest");
+                }
             }
         }
     }
