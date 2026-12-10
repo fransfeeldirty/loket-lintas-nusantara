@@ -8,6 +8,7 @@
     "LoketNusantara.Voice",
     "LoketNusantara.Gameplay",
     "LoketNusantara.Editor",
+    "com.whisper.unity",
     "UnityEngine.UI",
     "Unity.TextMeshPro"
   ],
