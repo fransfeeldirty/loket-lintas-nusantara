@@ -32,10 +32,12 @@ namespace LoketNusantara.Gameplay
         private List<ShiftGuestAssignment> _activeQueue = new List<ShiftGuestAssignment>();
 
         private int _currentGuestIndex = -1;
+        private int _shiftGenerationId;
         private bool _isShiftActive;
         private bool _isTransitioningGuest;
         private bool _isEvaluating;
         private int _selectedDeviceIdx;
+        private bool _hudEventsWired;
 
         public TribeProfile CurrentTribe =>
             (_isShiftActive && _currentGuestIndex >= 0 && _currentGuestIndex < _activeQueue.Count)
@@ -105,12 +107,19 @@ namespace LoketNusantara.Gameplay
                 Initialize(whisperTranscriber, mic);
                 if (hudView != null)
                 {
-                    hudView.SetHudState(HudState.LoadingModel);
+                    hudView.SetHudState(HudState.LoadingModel, "Memuat model suara Bahasa Indonesia...");
                 }
                 await whisperTranscriber.EnsureLoadedAsync();
                 if (hudView != null)
                 {
-                    hudView.SetHudState(HudState.Ready);
+                    if (whisperTranscriber.IsReady)
+                    {
+                        hudView.SetHudState(HudState.Ready);
+                    }
+                    else
+                    {
+                        hudView.SetHudState(HudState.LoadingModel, "Gagal memuat model suara lokal (ggml-tiny.bin tidak ditemukan).");
+                    }
                 }
             }
 
@@ -125,8 +134,6 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        private bool _hudEventsWired;
-
         private void WireHudEvents()
         {
             if (hudView == null || _hudEventsWired)
@@ -139,38 +146,61 @@ namespace LoketNusantara.Gameplay
             hudView.OnReplayExampleRequested += ReplayReferenceExample;
             hudView.OnPushToTalkDown += HandlePushToTalkPressed;
             hudView.OnPushToTalkUp += () => _ = HandlePushToTalkReleasedAsync();
+            hudView.OnKeyboardTogglePushToTalkRequested += HandleKeyboardTogglePushToTalk;
+            hudView.OnOpenSettingsRequested += OpenOrToggleSettingsModal;
             hudView.OnRecheckMicRequested += HandleRecheckMicrophone;
             hudView.OnCycleMicDeviceRequested += HandleCycleMicrophone;
             hudView.OnToggleAutoVadRequested += HandleToggleAutoVad;
             hudView.OnToggleReducedMotionRequested += HandleToggleReducedMotion;
-            hudView.OnReturnToMainMenuRequested += ReturnToMainMenu;
+            hudView.OnReturnToMainMenuRequested += CancelShiftAndReturnToMainMenu;
             hudView.OnQuitRequested += () => Application.Quit();
         }
 
         public void StartNewShift(int? seed = null)
         {
+            StopAllCoroutines();
+            _shiftGenerationId++;
+            _isTransitioningGuest = false;
+            _isEvaluating = false;
+            CancelMicrophoneRecordingCleanly();
+
             if (tribePool == null || tribePool.Length == 0)
             {
                 tribePool = Resources.LoadAll<TribeProfile>("Tribes");
             }
-
-            _scoreCalculator = new ShiftScoreCalculator(GuestsPerShift);
-            _activeQueue = _deckManager.BuildShiftQueue(tribePool, GuestsPerShift, seed);
-            _currentGuestIndex = -1;
-            _isShiftActive = true;
-            _isEvaluating = false;
 
             if (hudView != null)
             {
                 hudView.ShowGameplayHud();
             }
 
+            if (_transcriber != null && !_transcriber.IsReady)
+            {
+                _isShiftActive = false;
+                if (hudView != null)
+                {
+                    hudView.SetHudState(HudState.LoadingModel, "Model suara Bahasa Indonesia belum siap dimuat.");
+                }
+                return;
+            }
+
+            _scoreCalculator = new ShiftScoreCalculator(GuestsPerShift);
+            _activeQueue = _deckManager.BuildShiftQueue(tribePool, GuestsPerShift, seed);
+            _currentGuestIndex = -1;
+            _isShiftActive = true;
+
             AdvanceToNextGuest();
         }
 
-        private void ReturnToMainMenu()
+        public void CancelShiftAndReturnToMainMenu()
         {
+            StopAllCoroutines();
+            _shiftGenerationId++;
             _isShiftActive = false;
+            _isTransitioningGuest = false;
+            _isEvaluating = false;
+            CancelMicrophoneRecordingCleanly();
+
             if (npcActor != null)
             {
                 npcActor.ClearCurrentNpc();
@@ -184,6 +214,49 @@ namespace LoketNusantara.Gameplay
             {
                 SyncSettingsToHud();
                 hudView.ShowMainMenu();
+            }
+        }
+
+        public void OpenOrToggleSettingsModal()
+        {
+            if (hudView == null)
+            {
+                return;
+            }
+
+            if (!hudView.IsSettingsVisible && _micService != null && _micService.IsRecording)
+            {
+                CancelMicrophoneRecordingCleanly();
+                if (_isShiftActive)
+                {
+                    hudView.SetHudState(HudState.Ready);
+                }
+            }
+
+            hudView.ToggleSettingsModal();
+        }
+
+        private void CancelMicrophoneRecordingCleanly()
+        {
+            if (_micService is MicrophoneCaptureService concrete)
+            {
+                concrete.CancelActiveRecording();
+            }
+            else if (_micService != null && _micService.IsRecording)
+            {
+                _micService.EndRecordingAndGetPcm16k();
+            }
+        }
+
+        private void HandleKeyboardTogglePushToTalk()
+        {
+            if (_micService != null && _micService.IsRecording)
+            {
+                _ = HandlePushToTalkReleasedAsync();
+            }
+            else
+            {
+                HandlePushToTalkPressed();
             }
         }
 
@@ -211,7 +284,19 @@ namespace LoketNusantara.Gameplay
             {
                 return;
             }
+            if (_transcriber != null && !_transcriber.IsReady)
+            {
+                if (hudView != null)
+                {
+                    hudView.SetHudState(HudState.LoadingModel);
+                }
+                return;
+            }
 
+            if (npcActor != null)
+            {
+                npcActor.StopVoiceAndReturnToIdle();
+            }
             if (hudView != null)
             {
                 hudView.HideEvaluationStamp();
@@ -239,13 +324,22 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
-            float[] pcm = _micService.EndRecordingAndGetPcm16k();
+            if (!_micService.TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage))
+            {
+                SyncSettingsToHud();
+                if (hudView != null)
+                {
+                    hudView.SetHudState(HudState.MicError, errorMessage);
+                }
+                return;
+            }
+
             await ProcessAttemptPcmAsync(pcm);
         }
 
         private async void HandleAutoVadCaptured(float[] pcm)
         {
-            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating)
+            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (npcActor != null && npcActor.IsSpeaking))
             {
                 return;
             }
@@ -261,6 +355,7 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
+            int capturedGeneration = _shiftGenerationId;
             _isEvaluating = true;
             if (hudView != null)
             {
@@ -268,6 +363,12 @@ namespace LoketNusantara.Gameplay
             }
 
             AccentEvaluationResult result = await _evaluator.EvaluateAsync(pcm, phrase, DefaultPassThreshold);
+
+            if (!_isShiftActive || capturedGeneration != _shiftGenerationId)
+            {
+                return;
+            }
+
             _isEvaluating = false;
 
             if (hudView != null)
@@ -311,7 +412,7 @@ namespace LoketNusantara.Gameplay
 
                 if (Application.isPlaying)
                 {
-                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(1.8f));
+                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(1.8f, capturedGeneration));
                 }
                 else
                 {
@@ -335,7 +436,7 @@ namespace LoketNusantara.Gameplay
 
                 if (Application.isPlaying)
                 {
-                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(2.0f));
+                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(2.0f, capturedGeneration));
                 }
                 else
                 {
@@ -360,10 +461,14 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        private IEnumerator CompleteGuestExitAfterDelayCoroutine(float delaySeconds)
+        private IEnumerator CompleteGuestExitAfterDelayCoroutine(float delaySeconds, int generation)
         {
             _isTransitioningGuest = true;
             yield return new WaitForSeconds(delaySeconds);
+            if (!_isShiftActive || generation != _shiftGenerationId)
+            {
+                yield break;
+            }
 
             if (cameraRig != null)
             {
@@ -373,9 +478,10 @@ namespace LoketNusantara.Gameplay
             {
                 roomStage.SetDoorOpen(true);
             }
-            if (npcActor != null && roomStage != null && roomStage.DoorSpawnTransform != null)
+            if (npcActor != null && roomStage != null)
             {
-                yield return npcActor.WalkOutDoorCoroutine(roomStage.DoorSpawnTransform.position + Vector3.forward * 0.4f);
+                Vector3 exitTarget = roomStage.DoorwayEntryWorldPosition - roomStage.PlayerSideForwardDirection * 0.35f;
+                yield return npcActor.WalkOutDoorCoroutine(exitTarget);
                 npcActor.ClearCurrentNpc();
             }
             if (roomStage != null)
@@ -448,7 +554,7 @@ namespace LoketNusantara.Gameplay
 
             if (Application.isPlaying)
             {
-                StartCoroutine(SpawnAndWalkInNpcCoroutine(current.Tribe));
+                StartCoroutine(SpawnAndWalkInNpcCoroutine(current.Tribe, _shiftGenerationId));
             }
             else
             {
@@ -464,15 +570,14 @@ namespace LoketNusantara.Gameplay
             }
             npcActor.ClearCurrentNpc();
             GameObject npc = Instantiate(tribe.npcPrefab, transform);
-            if (roomStage != null && roomStage.NpcChairTransform != null)
-            {
-                npc.transform.position = roomStage.NpcChairTransform.position;
-                npc.transform.rotation = Quaternion.LookRotation(Vector3.back, Vector3.up);
-            }
+            Vector3 seatPos = roomStage != null ? roomStage.SeatedNpcWorldPosition : new Vector3(0f, 0f, 0.95f);
+            Vector3 facing = roomStage != null ? roomStage.PlayerSideForwardDirection : Vector3.back;
+            npc.transform.position = seatPos;
+            npc.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
             npcActor.BindNpcInstance(npc);
         }
 
-        private IEnumerator SpawnAndWalkInNpcCoroutine(TribeProfile tribe)
+        private IEnumerator SpawnAndWalkInNpcCoroutine(TribeProfile tribe, int generation)
         {
             _isTransitioningGuest = true;
             if (npcActor != null)
@@ -480,15 +585,15 @@ namespace LoketNusantara.Gameplay
                 npcActor.ClearCurrentNpc();
             }
 
-            Vector3 doorPos = (roomStage != null && roomStage.DoorSpawnTransform != null)
-                ? roomStage.DoorSpawnTransform.position + new Vector3(0.45f, 0f, 0.25f)
+            Vector3 doorPos = roomStage != null
+                ? roomStage.DoorwayEntryWorldPosition - roomStage.PlayerSideForwardDirection * 0.25f
                 : new Vector3(-0.9f, 0f, 2.3f);
-            Vector3 seatPos = (roomStage != null && roomStage.NpcChairTransform != null)
-                ? roomStage.NpcChairTransform.position
+            Vector3 seatPos = roomStage != null
+                ? roomStage.SeatedNpcWorldPosition
                 : new Vector3(0f, 0f, 0.95f);
             Vector3 lookToPlayer = cameraRig != null
                 ? (cameraRig.transform.position - seatPos)
-                : Vector3.back;
+                : (roomStage != null ? roomStage.PlayerSideForwardDirection : Vector3.back);
             lookToPlayer.y = 0f;
             Quaternion seatRot = lookToPlayer.sqrMagnitude > 0.001f
                 ? Quaternion.LookRotation(lookToPlayer.normalized, Vector3.up)
@@ -508,6 +613,11 @@ namespace LoketNusantara.Gameplay
                 GameObject npc = Instantiate(tribe.npcPrefab, transform);
                 npcActor.BindNpcInstance(npc);
                 yield return npcActor.WalkToSeatCoroutine(doorPos, seatPos, seatRot);
+            }
+
+            if (!_isShiftActive || generation != _shiftGenerationId)
+            {
+                yield break;
             }
 
             if (roomStage != null)
@@ -598,16 +708,45 @@ namespace LoketNusantara.Gameplay
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape) && hudView != null)
+            if (Input.GetKeyDown(KeyCode.Tab) && hudView != null)
             {
-                hudView.ToggleSettingsModal();
+                bool backward = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                hudView.CycleSelectableFocus(backward);
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                OpenOrToggleSettingsModal();
                 return;
             }
 
-            if (_micService != null && hudView != null && _isShiftActive)
+            if (_micService is MicrophoneCaptureService concreteMic)
+            {
+                concreteMic.PassiveMonitorAllowed = hudView != null && (hudView.IsMainMenuVisible || _isShiftActive);
+                concreteMic.VadGateOpen = _isShiftActive
+                    && !_isTransitioningGuest
+                    && !_isEvaluating
+                    && (npcActor == null || !npcActor.IsSpeaking)
+                    && (hudView == null || !hudView.IsSettingsVisible)
+                    && (hudView == null || hudView.CurrentState == HudState.Ready);
+            }
+
+            if (_micService != null && hudView != null)
             {
                 _micService.FillLiveWaveformBars(_waveformLevels);
-                hudView.UpdateWaveformBars(_waveformLevels);
+                if (_isShiftActive)
+                {
+                    hudView.UpdateWaveformBars(_waveformLevels);
+                }
+                else if (hudView.IsMainMenuVisible)
+                {
+                    float avg = 0f;
+                    for (int i = 0; i < _waveformLevels.Length; i++)
+                    {
+                        avg += _waveformLevels[i];
+                    }
+                    hudView.UpdateMainMenuMicMeter(avg / _waveformLevels.Length);
+                }
             }
 
             if (!_isShiftActive || (hudView != null && hudView.IsSettingsVisible))

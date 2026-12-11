@@ -11,15 +11,20 @@ namespace LoketNusantara.Gameplay
         private SkinnedMeshRenderer _skinnedMesh;
         private int _mouthOpenIndex = -1;
         private float _currentMouthWeight;
+        private bool _wasVoicePlaying;
         private readonly float[] _audioSampleWindow = new float[256];
 
         public GameObject CurrentNpcInstance => _npcInstance;
         public bool IsSpeaking => _voiceSource != null && _voiceSource.isPlaying;
+        public string LastPlayedAnimationState { get; private set; } = "SitIdle";
 
         public void BindNpcInstance(GameObject npcInstance)
         {
             _npcInstance = npcInstance;
             _currentMouthWeight = 0f;
+            _wasVoicePlaying = false;
+            LastPlayedAnimationState = "SitIdle";
+
             if (_npcInstance == null)
             {
                 _animator = null;
@@ -61,9 +66,13 @@ namespace LoketNusantara.Gameplay
 
         public void PlayAnimationState(string stateName)
         {
-            if (_animator != null && !string.IsNullOrEmpty(stateName))
+            if (!string.IsNullOrEmpty(stateName))
             {
-                _animator.CrossFadeInFixedTime(stateName, 0.18f);
+                LastPlayedAnimationState = stateName;
+                if (_animator != null)
+                {
+                    _animator.CrossFadeInFixedTime(stateName, 0.18f);
+                }
             }
         }
 
@@ -77,7 +86,49 @@ namespace LoketNusantara.Gameplay
                 if (Application.isPlaying)
                 {
                     _voiceSource.Play();
+                    _wasVoicePlaying = true;
                 }
+            }
+        }
+
+        public void StopVoiceAndReturnToIdle()
+        {
+            if (_voiceSource != null && _voiceSource.isPlaying)
+            {
+                _voiceSource.Stop();
+            }
+            _wasVoicePlaying = false;
+            if (LastPlayedAnimationState == "TalkGesture")
+            {
+                PlayAnimationState("SitIdle");
+            }
+            if (_skinnedMesh != null && _mouthOpenIndex >= 0)
+            {
+                _currentMouthWeight = 0f;
+                _skinnedMesh.SetBlendShapeWeight(_mouthOpenIndex, 0f);
+            }
+        }
+
+        public void SimulateSpeakingFinishedWhileInTalkGesture()
+        {
+            LastPlayedAnimationState = "TalkGesture";
+            _wasVoicePlaying = true;
+            CheckVoiceCompletionTransition(currentlyPlaying: false);
+        }
+
+        private void CheckVoiceCompletionTransition(bool currentlyPlaying)
+        {
+            if (_wasVoicePlaying && !currentlyPlaying)
+            {
+                _wasVoicePlaying = false;
+                if (LastPlayedAnimationState == "TalkGesture")
+                {
+                    PlayAnimationState("SitIdle");
+                }
+            }
+            else if (currentlyPlaying)
+            {
+                _wasVoicePlaying = true;
             }
         }
 
@@ -162,12 +213,15 @@ namespace LoketNusantara.Gameplay
 
         private void Update()
         {
+            bool playing = _voiceSource != null && _voiceSource.isPlaying;
+            CheckVoiceCompletionTransition(playing);
+
             if (_skinnedMesh == null || _mouthOpenIndex < 0)
             {
                 return;
             }
 
-            if (_voiceSource != null && _voiceSource.isPlaying)
+            if (playing)
             {
                 _voiceSource.GetOutputData(_audioSampleWindow, 0);
                 _currentMouthWeight = ComputeMouthOpenWeight(_audioSampleWindow, _currentMouthWeight, Time.deltaTime);

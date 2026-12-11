@@ -1,8 +1,10 @@
 using System.IO;
 using LoketNusantara.Core;
 using LoketNusantara.Editor;
+using LoketNusantara.Gameplay;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace LoketNusantara.Tests.EditMode
@@ -135,6 +137,55 @@ namespace LoketNusantara.Tests.EditMode
                 string text = File.ReadAllText(csFile);
                 Assert.IsFalse(text.Contains('\u2014') || text.Contains('\u2013'), $"Forbidden dash in {csFile}");
             }
+        }
+
+        [Test]
+        public void LoadedMainScene_KeepsRoomFloorHorizontalAndPlacesCameraAndChairOutsideDeskBounds()
+        {
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/LoketMain.unity", OpenSceneMode.Single);
+            Assert.IsTrue(scene.IsValid());
+
+            GameObject roomGo = GameObject.Find("Room_LoketUtama");
+            Assert.IsNotNull(roomGo);
+
+            Renderer floorRenderer = roomGo.transform.Find("Room_Floor").GetComponent<Renderer>();
+            Assert.Less(floorRenderer.bounds.size.y, 0.25f, "Room_Floor is tipped vertically instead of horizontal!");
+            Assert.Greater(floorRenderer.bounds.size.x, 3.5f);
+            Assert.Greater(floorRenderer.bounds.size.z, 4.0f);
+
+            Renderer deskRenderer = roomGo.transform.Find("Service_Desk").GetComponent<Renderer>();
+            Renderer chairRenderer = roomGo.transform.Find("NPC_Chair").GetComponent<Renderer>();
+            Renderer deskBulbRenderer = roomGo.transform.Find("Lamp_Desk_Bulb").GetComponent<Renderer>();
+            Renderer doorBulbRenderer = roomGo.transform.Find("Lamp_Door_Bulb").GetComponent<Renderer>();
+            Renderer nameplateRenderer = roomGo.transform.Find("Desk_Nameplate").GetComponent<Renderer>();
+            Renderer doorRenderer = roomGo.transform.Find("Door_Loket").GetComponent<Renderer>();
+
+            var stage = roomGo.GetComponent<RoomStageController>();
+            stage.BindRoomHierarchy(roomGo.transform);
+
+            Vector3 seatPos = stage.SeatedNpcWorldPosition;
+            Assert.Greater(Mathf.Abs(seatPos.z - deskRenderer.bounds.center.z), 0.45f, "NPC seat position overlaps Service_Desk!");
+            Assert.Less(Vector3.Distance( new Vector3(seatPos.x, chairRenderer.bounds.center.y, seatPos.z), chairRenderer.bounds.center), 0.25f);
+
+            Light deskLight = roomGo.transform.Find("Lamp_Desk_Bulb/IndicatorPointLight").GetComponent<Light>();
+            Light doorLight = roomGo.transform.Find("Lamp_Door_Bulb/IndicatorPointLight").GetComponent<Light>();
+            Assert.Less(Vector3.Distance(deskLight.transform.position, deskBulbRenderer.bounds.center), 0.30f, "Desk indicator light misplaced");
+            Assert.Less(Vector3.Distance(doorLight.transform.position, doorBulbRenderer.bounds.center), 0.30f, "Door indicator light misplaced");
+
+            Transform nameplateCanvas = stage.NameplateCanvasTransform;
+            Assert.IsNotNull(nameplateCanvas);
+            Assert.Less(Vector3.Distance(nameplateCanvas.position, nameplateRenderer.bounds.center), 0.25f, "NameplateCanvas misplaced");
+
+            Camera mainCam = Camera.main;
+            Assert.IsNotNull(mainCam);
+            Assert.Greater(Mathf.Abs(mainCam.transform.position.z - deskRenderer.bounds.center.z), 0.45f);
+            Assert.AreNotEqual(Mathf.Sign(mainCam.transform.position.z - deskRenderer.bounds.center.z),
+                               Mathf.Sign(chairRenderer.bounds.center.z - deskRenderer.bounds.center.z),
+                               "Camera and NPC chair must be on opposite sides of Service_Desk");
+
+            stage.SetDoorOpen(true);
+            Assert.Greater(doorRenderer.bounds.size.y, 1.90f, "Door_Loket tipped sideways when opened instead of rotating around vertical hinge!");
+            stage.SetDoorOpen(false);
         }
     }
 }

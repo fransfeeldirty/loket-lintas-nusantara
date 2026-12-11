@@ -58,6 +58,7 @@ namespace LoketNusantara.Voice
         public const int SampleRate = 16000;
         public const float TextMumbleFloor = 0.45f;
         public const int MumbleScoreCap = 49;
+        public const int MonotoneScoreCap = 54;
         public const float PlaceholderTextPassFloor = 0.70f;
 
         private readonly ITranscriber _transcriber;
@@ -125,6 +126,10 @@ namespace LoketNusantara.Voice
             if (textSim < TextMumbleFloor)
             {
                 finalScore = Mathf.Min(finalScore, MumbleScoreCap);
+            }
+            if (prosodyCmp.FailedByMonotone)
+            {
+                finalScore = Mathf.Min(finalScore, MonotoneScoreCap);
             }
 
             bool passed = finalScore >= passThreshold;

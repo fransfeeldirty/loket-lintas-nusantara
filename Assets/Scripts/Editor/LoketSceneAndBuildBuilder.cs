@@ -25,7 +25,7 @@ namespace LoketNusantara.Editor
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.42f, 0.36f, 0.30f);
+            RenderSettings.ambientLight = new Color(0.45f, 0.39f, 0.33f);
 
             var roomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxAssetPipelineSetup.RoomPrefabPath);
             if (roomPrefab == null)
@@ -36,32 +36,22 @@ namespace LoketNusantara.Editor
             GameObject roomGo = (GameObject)PrefabUtility.InstantiatePrefab(roomPrefab, scene);
             roomGo.name = "Room_LoketUtama";
             roomGo.transform.position = Vector3.zero;
-            roomGo.transform.rotation = Quaternion.identity;
+            // Preserve roomPrefab.transform.rotation (-90 X from Blender FBX) so floor stays horizontal!
             RoomStageController roomStage = roomGo.AddComponent<RoomStageController>();
             roomStage.BindRoomHierarchy(roomGo.transform);
 
-            Transform chairTf = roomGo.transform.Find("NPC_Chair");
-            Transform deskTf = roomGo.transform.Find("Service_Desk");
-            Transform doorTf = roomGo.transform.Find("Door_Loket");
+            Vector3 deskCenter = roomStage.DeskWorldCenter;
+            Vector3 seatFloorPos = roomStage.SeatedNpcWorldPosition;
+            Vector3 doorFloorPos = roomStage.DoorwayEntryWorldPosition;
+            Vector3 toPlayerDir = roomStage.PlayerSideForwardDirection;
+            float floorY = roomStage.FloorTopWorldY;
 
-            Vector3 chairPos = chairTf != null ? chairTf.position : new Vector3(0f, 0f, 0.95f);
-            Vector3 deskPos = deskTf != null ? deskTf.position : new Vector3(0f, 0f, 0.20f);
-            Vector3 doorPos = doorTf != null ? doorTf.position : new Vector3(-0.9f, 0f, 2.5f);
-
-            Vector3 chairToDesk = deskPos - chairPos;
-            chairToDesk.y = 0f;
-            if (chairToDesk.sqrMagnitude < 0.001f)
-            {
-                chairToDesk = Vector3.back;
-            }
-            chairToDesk.Normalize();
-
-            CreateCeilingLight("MainCeilingWarmLight", deskPos + Vector3.up * 2.45f, new Color(1.0f, 0.93f, 0.82f), range: 8f, intensity: 1.85f);
-            CreateCeilingLight("NpcFillLight", chairPos + chairToDesk * 0.6f + Vector3.up * 1.9f, new Color(1.0f, 0.95f, 0.88f), range: 5f, intensity: 1.05f);
+            CreateCeilingLight("MainCeilingWarmLight", new Vector3(deskCenter.x, floorY + 2.45f, deskCenter.z), new Color(1.0f, 0.93f, 0.82f), range: 9f, intensity: 1.85f);
+            CreateCeilingLight("NpcFillLight", seatFloorPos + toPlayerDir * 0.45f + Vector3.up * 1.85f, new Color(1.0f, 0.95f, 0.88f), range: 5.5f, intensity: 1.10f);
 
             var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener), typeof(DeskCameraRig));
             camGo.tag = "MainCamera";
-            Vector3 eyePos = deskPos + chairToDesk * 0.92f + Vector3.up * 1.26f;
+            Vector3 eyePos = new Vector3(deskCenter.x, floorY + 1.28f, deskCenter.z) + toPlayerDir * 0.95f;
             camGo.transform.position = eyePos;
 
             var cam = camGo.GetComponent<Camera>();
@@ -71,7 +61,7 @@ namespace LoketNusantara.Editor
             cam.nearClipPlane = 0.08f;
 
             var camRig = camGo.GetComponent<DeskCameraRig>();
-            camRig.ConfigureTargets(doorPos + Vector3.up * 1.32f, chairPos + Vector3.up * 1.22f);
+            camRig.ConfigureTargets(doorFloorPos + Vector3.up * 1.32f, seatFloorPos + Vector3.up * 1.24f);
             camGo.transform.rotation = camRig.TargetBaseRotation;
 
             var eventSysGo = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -79,7 +69,6 @@ namespace LoketNusantara.Editor
 
             var canvasGo = new GameObject("LoketHudCanvas", typeof(RectTransform), typeof(Canvas));
             var hudView = canvasGo.AddComponent<LoketHudView>();
-            hudView.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
 
             var systemGo = new GameObject("LoketSessionSystem");
             var whisperMgr = systemGo.AddComponent<WhisperManager>();
@@ -90,6 +79,11 @@ namespace LoketNusantara.Editor
             var session = systemGo.AddComponent<ShiftSessionController>();
             TribeProfile[] allTribes = Resources.LoadAll<TribeProfile>("Tribes");
             session.BindSceneDependencies(roomStage, npcActor, camRig, hudView, allTribes, whisperMgr, micService);
+
+            if (allTribes != null && allTribes.Length > 0)
+            {
+                roomStage.ApplyTribeTheme(allTribes[0]);
+            }
 
             EditorUtility.SetDirty(whisperMgr);
             EditorUtility.SetDirty(camRig);

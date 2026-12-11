@@ -31,9 +31,19 @@ namespace LoketNusantara.Voice
 
         public async Task EnsureLoadedAsync()
         {
+            if (_manager == null)
+            {
+                return;
+            }
+
             if (!_manager.IsLoaded && !_manager.IsLoading)
             {
                 await _manager.InitModel();
+            }
+
+            while (_manager.IsLoading)
+            {
+                await Task.Yield();
             }
         }
 

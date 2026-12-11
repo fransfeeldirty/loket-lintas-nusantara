@@ -15,6 +15,7 @@ namespace LoketNusantara.Voice
 
         void RefreshDevices();
         bool TryBeginRecording(out string errorMessage);
+        bool TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage);
         float[] EndRecordingAndGetPcm16k();
         void FillLiveWaveformBars(float[] bars24);
     }
@@ -27,9 +28,11 @@ namespace LoketNusantara.Voice
         private readonly List<string> _devices = new List<string>();
         private AudioClip _activeClip;
         private string _recordingDevice;
+        private float _recordStartRealtime;
         private readonly float[] _meterWindow = new float[512];
 
         private AudioClip _vadLoopClip;
+        private string _vadDevice;
         private int _vadReadPos;
         private readonly List<float> _vadSpeechBuffer = new List<float>(SampleRate * 6);
         private float _vadSilenceTimer;
@@ -40,6 +43,8 @@ namespace LoketNusantara.Voice
         public bool HasMicrophone => _devices.Count > 0 && !string.IsNullOrEmpty(SelectedDevice);
         public bool IsRecording { get; private set; }
         public bool AutoVadEnabled { get; set; }
+        public bool PassiveMonitorAllowed { get; set; } = true;
+        public bool VadGateOpen { get; set; }
 
         public event Action<float[]> OnAutoVadUtteranceCaptured;
 
@@ -90,32 +95,145 @@ namespace LoketNusantara.Voice
                 return false;
             }
 
+            _recordStartRealtime = Time.realtimeSinceStartup;
             IsRecording = true;
+            errorMessage = string.Empty;
+            return true;
+        }
+
+        public bool TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage)
+        {
+            pcm = Array.Empty<float>();
+            if (!IsRecording || _activeClip == null || string.IsNullOrEmpty(_recordingDevice))
+            {
+                IsRecording = false;
+                errorMessage = "Rekaman mikrofon tidak aktif.";
+                return false;
+            }
+
+            string usedDevice = _recordingDevice;
+            AudioClip usedClip = _activeClip;
+            _activeClip = null;
+            _recordingDevice = null;
+            IsRecording = false;
+
+            string[] liveDevices = Microphone.devices;
+            bool deviceStillPresent = false;
+            if (liveDevices != null)
+            {
+                for (int i = 0; i < liveDevices.Length; i++)
+                {
+                    if (string.Equals(liveDevices[i], usedDevice, StringComparison.Ordinal))
+                    {
+                        deviceStillPresent = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!deviceStillPresent)
+            {
+                RefreshDevices();
+                errorMessage = "Mikrofon terputus saat merekam. Periksa sambungan mikrofon Anda.";
+                return false;
+            }
+
+            bool stillRecordingHardware = Microphone.IsRecording(usedDevice);
+            int framePosition = Microphone.GetPosition(usedDevice);
+            Microphone.End(usedDevice);
+
+            float elapsed = Time.realtimeSinceStartup - _recordStartRealtime;
+            if (framePosition <= 0)
+            {
+                if (!stillRecordingHardware && elapsed >= MaxRecordSeconds - 0.35f)
+                {
+                    framePosition = usedClip.samples;
+                }
+                else
+                {
+                    errorMessage = string.Empty;
+                    return true;
+                }
+            }
+
+            int channels = Mathf.Max(1, usedClip.channels);
+            float[] rawInterleaved = new float[framePosition * channels];
+            usedClip.GetData(rawInterleaved, 0);
+            pcm = ConvertToMono16k(rawInterleaved, channels, usedClip.frequency);
             errorMessage = string.Empty;
             return true;
         }
 
         public float[] EndRecordingAndGetPcm16k()
         {
-            if (!IsRecording || _activeClip == null || string.IsNullOrEmpty(_recordingDevice))
+            TryEndRecordingAndGetPcm16k(out float[] pcm, out _);
+            return pcm;
+        }
+
+        public void CancelActiveRecording()
+        {
+            if (IsRecording && !string.IsNullOrEmpty(_recordingDevice))
             {
-                IsRecording = false;
+                Microphone.End(_recordingDevice);
+            }
+            IsRecording = false;
+            _activeClip = null;
+            _recordingDevice = null;
+        }
+
+        public static float[] ConvertToMono16k(float[] interleavedSamples, int channels, int sourceSampleRate)
+        {
+            if (interleavedSamples == null || interleavedSamples.Length == 0 || channels <= 0 || sourceSampleRate <= 0)
+            {
                 return Array.Empty<float>();
             }
 
-            int position = Microphone.GetPosition(_recordingDevice);
-            Microphone.End(_recordingDevice);
-            IsRecording = false;
-
-            if (position <= 0)
+            int frames = interleavedSamples.Length / channels;
+            float[] mono;
+            if (channels == 1)
             {
-                position = Mathf.Min(_activeClip.samples, SampleRate);
+                mono = interleavedSamples;
+            }
+            else
+            {
+                mono = new float[frames];
+                for (int i = 0; i < frames; i++)
+                {
+                    float sum = 0f;
+                    int offset = i * channels;
+                    for (int c = 0; c < channels; c++)
+                    {
+                        sum += interleavedSamples[offset + c];
+                    }
+                    mono[i] = sum / channels;
+                }
             }
 
-            float[] pcm = new float[position];
-            _activeClip.GetData(pcm, 0);
-            _activeClip = null;
-            return pcm;
+            if (sourceSampleRate == SampleRate)
+            {
+                if (ReferenceEquals(mono, interleavedSamples))
+                {
+                    float[] copy = new float[mono.Length];
+                    Array.Copy(mono, copy, mono.Length);
+                    return copy;
+                }
+                return mono;
+            }
+
+            int targetLen = Mathf.Max(1, (int)Math.Round(mono.Length * (SampleRate / (double)sourceSampleRate)));
+            float[] resampled = new float[targetLen];
+            double step = (mono.Length - 1) / (double)Mathf.Max(1, targetLen - 1);
+
+            for (int i = 0; i < targetLen; i++)
+            {
+                double srcPos = i * step;
+                int idx0 = Mathf.Clamp((int)srcPos, 0, mono.Length - 1);
+                int idx1 = Mathf.Min(idx0 + 1, mono.Length - 1);
+                float frac = (float)(srcPos - idx0);
+                resampled[i] = Mathf.Lerp(mono[idx0], mono[idx1], frac);
+            }
+
+            return resampled;
         }
 
         public void FillLiveWaveformBars(float[] bars24)
@@ -126,7 +244,7 @@ namespace LoketNusantara.Voice
             }
 
             AudioClip sourceClip = IsRecording ? _activeClip : _vadLoopClip;
-            string device = IsRecording ? _recordingDevice : SelectedDevice;
+            string device = IsRecording ? _recordingDevice : _vadDevice;
 
             if (sourceClip == null || string.IsNullOrEmpty(device) || !Microphone.IsRecording(device))
             {
@@ -143,7 +261,10 @@ namespace LoketNusantara.Voice
                 return;
             }
 
-            sourceClip.GetData(_meterWindow, pos - _meterWindow.Length);
+            int ch = Mathf.Max(1, sourceClip.channels);
+            float[] temp = ch == 1 ? _meterWindow : new float[_meterWindow.Length * ch];
+            sourceClip.GetData(temp, pos - _meterWindow.Length);
+
             int chunk = Mathf.Max(1, _meterWindow.Length / bars24.Length);
             for (int b = 0; b < bars24.Length; b++)
             {
@@ -151,7 +272,7 @@ namespace LoketNusantara.Voice
                 float sumSq = 0f;
                 for (int k = 0; k < chunk && offset + k < _meterWindow.Length; k++)
                 {
-                    float s = _meterWindow[offset + k];
+                    float s = temp[(offset + k) * ch];
                     sumSq += s * s;
                 }
                 float rms = Mathf.Sqrt(sumSq / chunk);
@@ -162,20 +283,35 @@ namespace LoketNusantara.Voice
 
         private void Update()
         {
-            if (!AutoVadEnabled || IsRecording || !HasMicrophone)
+            bool wantsLoop = (AutoVadEnabled && VadGateOpen) || PassiveMonitorAllowed;
+            if (!wantsLoop || IsRecording || !HasMicrophone)
             {
                 StopVadMonitorIfNeeded();
                 return;
             }
 
-            if (_vadLoopClip == null || !Microphone.IsRecording(SelectedDevice))
+            if (_vadDevice != null && _vadDevice != SelectedDevice)
             {
-                _vadLoopClip = Microphone.Start(SelectedDevice, true, 4, SampleRate);
+                StopVadMonitorIfNeeded();
+            }
+
+            if (_vadLoopClip == null || string.IsNullOrEmpty(_vadDevice) || !Microphone.IsRecording(_vadDevice))
+            {
+                _vadDevice = SelectedDevice;
+                _vadLoopClip = Microphone.Start(_vadDevice, true, 4, SampleRate);
                 _vadReadPos = 0;
                 return;
             }
 
-            int writePos = Microphone.GetPosition(SelectedDevice);
+            if (!AutoVadEnabled || !VadGateOpen)
+            {
+                _vadSpeaking = false;
+                _vadSpeechBuffer.Clear();
+                _vadReadPos = Microphone.GetPosition(_vadDevice);
+                return;
+            }
+
+            int writePos = Microphone.GetPosition(_vadDevice);
             if (writePos < 0 || writePos == _vadReadPos)
             {
                 return;
@@ -183,21 +319,24 @@ namespace LoketNusantara.Voice
 
             int total = _vadLoopClip.samples;
             int available = writePos >= _vadReadPos ? writePos - _vadReadPos : (total - _vadReadPos) + writePos;
-            if (available < 320)
+            if (available < 320 || available > total)
             {
+                _vadReadPos = writePos;
                 return;
             }
 
-            float[] chunk = new float[available];
-            _vadLoopClip.GetData(chunk, _vadReadPos);
+            int ch = Mathf.Max(1, _vadLoopClip.channels);
+            float[] rawChunk = new float[available * ch];
+            _vadLoopClip.GetData(rawChunk, _vadReadPos);
             _vadReadPos = writePos;
+            float[] chunk = ConvertToMono16k(rawChunk, ch, _vadLoopClip.frequency);
 
             float sumSq = 0f;
             for (int i = 0; i < chunk.Length; i++)
             {
                 sumSq += chunk[i] * chunk[i];
             }
-            float rms = Mathf.Sqrt(sumSq / chunk.Length);
+            float rms = chunk.Length > 0 ? Mathf.Sqrt(sumSq / chunk.Length) : 0f;
 
             if (rms >= 0.024f)
             {
@@ -228,11 +367,12 @@ namespace LoketNusantara.Voice
 
         private void StopVadMonitorIfNeeded()
         {
-            if (_vadLoopClip != null && !string.IsNullOrEmpty(SelectedDevice))
+            if (_vadLoopClip != null && !string.IsNullOrEmpty(_vadDevice))
             {
-                Microphone.End(SelectedDevice);
+                Microphone.End(_vadDevice);
             }
             _vadLoopClip = null;
+            _vadDevice = null;
             _vadSpeaking = false;
             _vadSpeechBuffer.Clear();
         }
@@ -240,12 +380,7 @@ namespace LoketNusantara.Voice
         private void StopAllCaptures()
         {
             StopVadMonitorIfNeeded();
-            if (IsRecording && !string.IsNullOrEmpty(_recordingDevice))
-            {
-                Microphone.End(_recordingDevice);
-            }
-            IsRecording = false;
-            _activeClip = null;
+            CancelActiveRecording();
         }
     }
 }

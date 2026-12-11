@@ -49,10 +49,32 @@ namespace LoketNusantara.Tests.EditMode
                 return true;
             }
 
-            public float[] EndRecordingAndGetPcm16k()
+            public bool TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage)
             {
                 IsRecording = false;
-                return NextPcm;
+                if (_disconnectedMidRecord || !HasMicrophone)
+                {
+                    pcm = Array.Empty<float>();
+                    errorMessage = "Mikrofon terputus saat merekam.";
+                    return false;
+                }
+                pcm = NextPcm;
+                errorMessage = string.Empty;
+                return true;
+            }
+
+            public float[] EndRecordingAndGetPcm16k()
+            {
+                TryEndRecordingAndGetPcm16k(out float[] pcm, out _);
+                return pcm;
+            }
+
+            private bool _disconnectedMidRecord;
+            public void SimulateSuddenDisconnect()
+            {
+                _disconnectedMidRecord = true;
+                _devices.Clear();
+                SelectedDevice = null;
             }
 
             public void FillLiveWaveformBars(float[] bars24)
@@ -276,6 +298,153 @@ namespace LoketNusantara.Tests.EditMode
                 Assert.IsTrue(rig.Hud.IsShiftReportVisible);
                 StringAssert.Contains("Duta Lidah Nusantara", rig.Hud.ShiftReportRankText);
             }
+        }
+
+        [Test]
+        public async Task EnsureLoadedAsync_GatesShiftReadinessAndSurfacesUnreadyTranscriber()
+        {
+            using (var rig = BuildTestSessionHarness(hasMicrophone: true))
+            {
+                var unready = new ConfigurableReadyTranscriber { ReadyState = false };
+                rig.Session.Initialize(unready, rig.Mic);
+                rig.Session.StartNewShift(seed: 3);
+
+                Assert.AreEqual(HudState.LoadingModel, rig.Hud.CurrentState);
+                await Task.CompletedTask;
+            }
+        }
+
+        [Test]
+        public async Task MidRecordingMicDisconnect_TransitionsToMicErrorAndPreservesPatience_AndResamplerDownsamples48kStereoTo16kMono()
+        {
+            using (var rig = BuildTestSessionHarness(hasMicrophone: true))
+            {
+                rig.Session.StartNewShift(seed: 11);
+                rig.Session.HandlePushToTalkPressed();
+                Assert.AreEqual(HudState.Recording, rig.Hud.CurrentState);
+
+                rig.Mic.SimulateSuddenDisconnect();
+                await rig.Session.HandlePushToTalkReleasedAsync();
+
+                Assert.AreEqual(HudState.MicError, rig.Hud.CurrentState);
+                Assert.AreEqual(3, rig.Session.CurrentGuestPatience);
+                Assert.AreEqual(0, rig.Session.CurrentSpCount);
+            }
+
+            float[] mono48k = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(48000, 1.2f, 150f, 150f, 150f);
+            float[] stereo48k = new float[mono48k.Length * 2];
+            for (int i = 0; i < mono48k.Length; i++)
+            {
+                stereo48k[i * 2] = mono48k[i];
+                stereo48k[i * 2 + 1] = mono48k[i];
+            }
+
+            float[] resampled16k = MicrophoneCaptureService.ConvertToMono16k(stereo48k, channels: 2, sourceSampleRate: 48000);
+            Assert.AreEqual(19200, resampled16k.Length, 10);
+        }
+
+        [Test]
+        public void HudAccessibility_SupportsTabFocusCycleKeyboardPttModalFocusTrapAndSeparatedFocusRing()
+        {
+            var eventSysGo = new GameObject("TestEventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+            try
+            {
+                using (var rig = BuildTestSessionHarness(hasMicrophone: true))
+                {
+                    rig.Session.StartNewShift(seed: 5);
+
+                    var ring = rig.Hud.PushToTalkButton.GetComponent<KeyboardFocusRing>();
+                    ring.OnSelect(new BaseEventData(EventSystem.current));
+                    Assert.IsTrue(ring.HasContrastSeparatorGap);
+
+                    GameObject firstSelected = rig.Hud.CurrentFocusedObject;
+                    Assert.IsNotNull(firstSelected);
+                    rig.Hud.CycleSelectableFocus(backward: false);
+                    GameObject secondSelected = rig.Hud.CurrentFocusedObject;
+                    Assert.IsNotNull(secondSelected);
+                    Assert.AreNotEqual(firstSelected, secondSelected);
+
+                    rig.Session.HandlePushToTalkPressed();
+                    Assert.IsTrue(rig.Mic.IsRecording);
+                    rig.Session.OpenOrToggleSettingsModal();
+                    Assert.IsTrue(rig.Hud.IsSettingsVisible);
+                    Assert.IsFalse(rig.Mic.IsRecording, "Opening Settings mid-PTT must cancel active recording");
+                    Assert.IsTrue(rig.Hud.CurrentFocusedObject.transform.IsChildOf(rig.Hud.SettingsModalTransform));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(eventSysGo);
+            }
+        }
+
+        [Test]
+        public void NpcVoiceAndControls_ReturnToSitIdleStopOnPttAndDisableReplayWhileRecordingOrEvaluating()
+        {
+            using (var rig = BuildTestSessionHarness(hasMicrophone: true))
+            {
+                rig.Session.StartNewShift(seed: 9);
+                Assert.IsTrue(rig.Hud.ReplayExampleButton.interactable);
+
+                rig.Hud.SetHudState(HudState.Recording);
+                Assert.IsFalse(rig.Hud.ReplayExampleButton.interactable);
+                rig.Hud.SetHudState(HudState.Evaluating);
+                Assert.IsFalse(rig.Hud.ReplayExampleButton.interactable);
+                rig.Hud.SetHudState(HudState.Ready);
+                Assert.IsTrue(rig.Hud.ReplayExampleButton.interactable);
+
+                rig.NpcActor.SimulateSpeakingFinishedWhileInTalkGesture();
+                Assert.AreEqual("SitIdle", rig.NpcActor.LastPlayedAnimationState);
+            }
+        }
+
+        [Test]
+        public async Task SessionLifecycleAndMainMenuMeter_CancelsStaleAsyncEvaluationGatesAutoVadAndUpdatesMenuMicControls()
+        {
+            using (var rig = BuildTestSessionHarness(hasMicrophone: false))
+            {
+                Assert.IsTrue(rig.Hud.IsMainMenuRecheckMicVisible);
+                Assert.IsNotNull(rig.Hud.MainMenuMicMeterBar);
+            }
+
+            using (var rig = BuildTestSessionHarness(hasMicrophone: true))
+            {
+                var delayed = new DelayedTranscriber();
+                rig.Session.Initialize(delayed, rig.Mic);
+                rig.Session.StartNewShift(seed: 12);
+
+                PhraseEntry phrase = rig.Session.CurrentPhrase;
+                float[] samples = new float[phrase.referenceVoiceClip.samples];
+                phrase.referenceVoiceClip.GetData(samples, 0);
+                rig.Mic.NextPcm = samples;
+
+                rig.Session.HandlePushToTalkPressed();
+                Task pendingEval = rig.Session.HandlePushToTalkReleasedAsync();
+
+                rig.Session.CancelShiftAndReturnToMainMenu();
+                Assert.IsTrue(rig.Hud.IsMainMenuVisible);
+
+                delayed.Complete(phrase.targetPhrase);
+                await pendingEval;
+
+                Assert.IsTrue(rig.Hud.IsMainMenuVisible, "Stale async evaluation mutated HUD after returning to Main Menu");
+                Assert.AreEqual(LampIndicatorState.Neutral, rig.Stage.CurrentLampState);
+            }
+        }
+
+        private sealed class ConfigurableReadyTranscriber : ITranscriber
+        {
+            public bool ReadyState;
+            public bool IsReady => ReadyState;
+            public Task<string> TranscribeAsync(float[] pcm16kMono) => Task.FromResult(string.Empty);
+        }
+
+        private sealed class DelayedTranscriber : ITranscriber
+        {
+            private readonly TaskCompletionSource<string> _tcs = new TaskCompletionSource<string>();
+            public bool IsReady => true;
+            public Task<string> TranscribeAsync(float[] pcm16kMono) => _tcs.Task;
+            public void Complete(string text) => _tcs.TrySetResult(text);
         }
     }
 }

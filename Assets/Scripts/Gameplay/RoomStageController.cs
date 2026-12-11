@@ -14,10 +14,15 @@ namespace LoketNusantara.Gameplay
     public sealed class RoomStageController : MonoBehaviour
     {
         private Transform _doorLoket;
+        private Renderer _doorRenderer;
         private Renderer _panoramaRenderer;
         private Renderer _deskBulbRenderer;
         private Renderer _doorBulbRenderer;
+        private Renderer _serviceDeskRenderer;
+        private Renderer _npcChairRenderer;
+        private Renderer _floorRenderer;
         private Transform _deskNameplate;
+        private Renderer _nameplateRenderer;
         private Transform _propSpawnPoint;
         private Transform _npcChair;
 
@@ -25,12 +30,16 @@ namespace LoketNusantara.Gameplay
         private Light _doorPointLight;
         private AudioSource _stingSource;
         private Text _nameplateUiText;
+        private Transform _nameplateCanvasTf;
 
         private Material _runtimePanoramaMat;
         private Material _runtimeDeskBulbMat;
         private Material _runtimeDoorBulbMat;
 
-        private float _targetDoorYaw;
+        private Quaternion _doorClosedLocalRotation = Quaternion.identity;
+        private Vector3 _doorLocalHingeAxis = Vector3.up;
+        private float _currentDoorAngle;
+        private float _targetDoorAngle;
 
         public Texture2D CurrentPanoramaTexture { get; private set; }
         public LampIndicatorState CurrentLampState { get; private set; } = LampIndicatorState.Neutral;
@@ -38,10 +47,51 @@ namespace LoketNusantara.Gameplay
         public string NameplateText => _nameplateUiText != null ? _nameplateUiText.text : string.Empty;
         public Transform DoorSpawnTransform => _doorLoket;
         public Transform NpcChairTransform => _npcChair;
+        public Transform NameplateCanvasTransform => _nameplateCanvasTf;
+
+        public Vector3 DeskWorldCenter => _serviceDeskRenderer != null
+            ? _serviceDeskRenderer.bounds.center
+            : transform.position + new Vector3(0f, 0.39f, 0.2f);
+
+        public float FloorTopWorldY => _floorRenderer != null
+            ? _floorRenderer.bounds.max.y
+            : transform.position.y;
+
+        public Vector3 SeatedNpcWorldPosition
+        {
+            get
+            {
+                Vector3 chairCenter = _npcChairRenderer != null
+                    ? _npcChairRenderer.bounds.center
+                    : (_npcChair != null ? _npcChair.position : transform.position + new Vector3(0f, 0f, 0.95f));
+                return new Vector3(chairCenter.x, FloorTopWorldY, chairCenter.z);
+            }
+        }
+
+        public Vector3 DoorwayEntryWorldPosition
+        {
+            get
+            {
+                Vector3 doorCenter = _doorRenderer != null
+                    ? _doorRenderer.bounds.center
+                    : (_doorLoket != null ? _doorLoket.position : transform.position + new Vector3(-0.9f, 0f, 2.45f));
+                return new Vector3(doorCenter.x, FloorTopWorldY, doorCenter.z);
+            }
+        }
+
+        public Vector3 PlayerSideForwardDirection
+        {
+            get
+            {
+                Vector3 chairToDesk = DeskWorldCenter - SeatedNpcWorldPosition;
+                chairToDesk.y = 0f;
+                return chairToDesk.sqrMagnitude > 0.0001f ? chairToDesk.normalized : Vector3.back;
+            }
+        }
 
         private void Awake()
         {
-            if (_npcChair == null)
+            if (_npcChair == null || _serviceDeskRenderer == null)
             {
                 BindRoomHierarchy(transform);
             }
@@ -55,9 +105,12 @@ namespace LoketNusantara.Gameplay
             }
 
             _doorLoket = roomRoot.Find("Door_Loket");
+            _doorRenderer = _doorLoket != null ? _doorLoket.GetComponent<Renderer>() : null;
             Transform panoTf = roomRoot.Find("Panorama_Screen");
             Transform deskBulbTf = roomRoot.Find("Lamp_Desk_Bulb");
             Transform doorBulbTf = roomRoot.Find("Lamp_Door_Bulb");
+            Transform deskTf = roomRoot.Find("Service_Desk");
+            Transform floorTf = roomRoot.Find("Room_Floor");
             _deskNameplate = roomRoot.Find("Desk_Nameplate");
             _propSpawnPoint = roomRoot.Find("Prop_SpawnPoint");
             _npcChair = roomRoot.Find("NPC_Chair");
@@ -65,6 +118,19 @@ namespace LoketNusantara.Gameplay
             _panoramaRenderer = panoTf != null ? panoTf.GetComponent<Renderer>() : null;
             _deskBulbRenderer = deskBulbTf != null ? deskBulbTf.GetComponent<Renderer>() : null;
             _doorBulbRenderer = doorBulbTf != null ? doorBulbTf.GetComponent<Renderer>() : null;
+            _serviceDeskRenderer = deskTf != null ? deskTf.GetComponent<Renderer>() : null;
+            _npcChairRenderer = _npcChair != null ? _npcChair.GetComponent<Renderer>() : null;
+            _floorRenderer = floorTf != null ? floorTf.GetComponent<Renderer>() : null;
+            _nameplateRenderer = _deskNameplate != null ? _deskNameplate.GetComponent<Renderer>() : null;
+
+            if (_doorLoket != null)
+            {
+                _doorClosedLocalRotation = _doorLoket.localRotation;
+                Vector3 parentLocalUp = _doorLoket.parent != null
+                    ? _doorLoket.parent.InverseTransformDirection(Vector3.up)
+                    : Vector3.up;
+                _doorLocalHingeAxis = (Quaternion.Inverse(_doorClosedLocalRotation) * parentLocalUp).normalized;
+            }
 
             if (_panoramaRenderer != null && _panoramaRenderer.sharedMaterial != null)
             {
@@ -75,18 +141,18 @@ namespace LoketNusantara.Gameplay
             {
                 _runtimeDeskBulbMat = new Material(_deskBulbRenderer.sharedMaterial);
                 _deskBulbRenderer.sharedMaterial = _runtimeDeskBulbMat;
-                _deskPointLight = EnsureIndicatorLight(deskBulbTf, range: 2.6f, intensity: 1.4f);
+                _deskPointLight = EnsureIndicatorLight(deskBulbTf, _deskBulbRenderer, range: 2.6f, intensity: 1.4f);
             }
             if (_doorBulbRenderer != null && _doorBulbRenderer.sharedMaterial != null)
             {
                 _runtimeDoorBulbMat = new Material(_doorBulbRenderer.sharedMaterial);
                 _doorBulbRenderer.sharedMaterial = _runtimeDoorBulbMat;
-                _doorPointLight = EnsureIndicatorLight(doorBulbTf, range: 3.0f, intensity: 1.2f);
+                _doorPointLight = EnsureIndicatorLight(doorBulbTf, _doorBulbRenderer, range: 3.0f, intensity: 1.2f);
             }
 
             if (_deskNameplate != null)
             {
-                _nameplateUiText = EnsureNameplateText(_deskNameplate);
+                _nameplateUiText = EnsureNameplateText(_deskNameplate, _nameplateRenderer, out _nameplateCanvasTf);
             }
 
             _stingSource = gameObject.GetComponent<AudioSource>();
@@ -135,8 +201,8 @@ namespace LoketNusantara.Gameplay
                 {
                     GameObject prop = Instantiate(tribe.deskPropPrefab, _propSpawnPoint);
                     prop.name = tribe.deskPropPrefab.name;
-                    prop.transform.localPosition = Vector3.zero;
-                    prop.transform.localRotation = Quaternion.identity;
+                    prop.transform.position = _propSpawnPoint.position;
+                    prop.transform.rotation = Quaternion.LookRotation(-PlayerSideForwardDirection, Vector3.up);
                 }
             }
 
@@ -188,10 +254,11 @@ namespace LoketNusantara.Gameplay
         public void SetDoorOpen(bool isOpen)
         {
             IsDoorOpen = isOpen;
-            _targetDoorYaw = isOpen ? -85f : 0f;
+            _targetDoorAngle = isOpen ? -85f : 0f;
             if (!Application.isPlaying && _doorLoket != null)
             {
-                _doorLoket.localRotation = Quaternion.Euler(0f, _targetDoorYaw, 0f);
+                _currentDoorAngle = _targetDoorAngle;
+                _doorLoket.localRotation = _doorClosedLocalRotation * Quaternion.AngleAxis(_currentDoorAngle, _doorLocalHingeAxis);
             }
         }
 
@@ -199,8 +266,8 @@ namespace LoketNusantara.Gameplay
         {
             if (_doorLoket != null)
             {
-                Quaternion targetRot = Quaternion.Euler(0f, _targetDoorYaw, 0f);
-                _doorLoket.localRotation = Quaternion.Slerp(_doorLoket.localRotation, targetRot, Time.deltaTime * 6.5f);
+                _currentDoorAngle = Mathf.Lerp(_currentDoorAngle, _targetDoorAngle, Time.deltaTime * 6.5f);
+                _doorLoket.localRotation = _doorClosedLocalRotation * Quaternion.AngleAxis(_currentDoorAngle, _doorLocalHingeAxis);
             }
         }
 
@@ -225,22 +292,29 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        private static Light EnsureIndicatorLight(Transform bulbTransform, float range, float intensity)
+        private Light EnsureIndicatorLight(Transform bulbTransform, Renderer bulbRenderer, float range, float intensity)
         {
             if (bulbTransform == null)
             {
                 return null;
             }
 
+            Vector3 bulbWorldCenter = bulbRenderer != null ? bulbRenderer.bounds.center : bulbTransform.position;
+            Vector3 towardRoomInterior = (DeskWorldCenter + Vector3.up * 0.5f - bulbWorldCenter);
+            Vector3 lightWorldPos = bulbWorldCenter + (towardRoomInterior.sqrMagnitude > 0.001f
+                ? towardRoomInterior.normalized * 0.12f
+                : Vector3.zero);
+
             Transform existing = bulbTransform.Find("IndicatorPointLight");
             if (existing != null && existing.GetComponent<Light>() != null)
             {
+                existing.position = lightWorldPos;
                 return existing.GetComponent<Light>();
             }
 
             var lightGo = new GameObject("IndicatorPointLight");
-            lightGo.transform.SetParent(bulbTransform, false);
-            lightGo.transform.localPosition = new Vector3(0f, -0.05f, 0.08f);
+            lightGo.transform.SetParent(bulbTransform, true);
+            lightGo.transform.position = lightWorldPos;
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Point;
             light.range = range;
@@ -248,11 +322,20 @@ namespace LoketNusantara.Gameplay
             return light;
         }
 
-        private static Text EnsureNameplateText(Transform nameplate)
+        private Text EnsureNameplateText(Transform nameplate, Renderer nameplateRenderer, out Transform canvasTf)
         {
+            Vector3 plateCenter = nameplateRenderer != null ? nameplateRenderer.bounds.center : nameplate.position;
+            Vector3 toPlayer = PlayerSideForwardDirection;
+            float depthOffset = nameplateRenderer != null ? Mathf.Max(nameplateRenderer.bounds.extents.x, nameplateRenderer.bounds.extents.z) * 0.45f + 0.015f : 0.03f;
+            Vector3 worldCanvasPos = plateCenter + toPlayer * depthOffset + Vector3.up * 0.005f;
+            Quaternion worldCanvasRot = Quaternion.LookRotation(-toPlayer, Vector3.up) * Quaternion.Euler(-16f, 0f, 0f);
+
             Transform existing = nameplate.Find("NameplateCanvas");
             if (existing != null)
             {
+                existing.position = worldCanvasPos;
+                existing.rotation = worldCanvasRot;
+                canvasTf = existing;
                 var found = existing.GetComponentInChildren<Text>();
                 if (found != null)
                 {
@@ -261,10 +344,11 @@ namespace LoketNusantara.Gameplay
             }
 
             var canvasGo = new GameObject("NameplateCanvas", typeof(RectTransform), typeof(Canvas));
-            canvasGo.transform.SetParent(nameplate, false);
-            canvasGo.transform.localPosition = new Vector3(0f, 0.055f, -0.025f);
-            canvasGo.transform.localRotation = Quaternion.Euler(18f, 180f, 0f);
+            canvasGo.transform.SetParent(nameplate, true);
+            canvasGo.transform.position = worldCanvasPos;
+            canvasGo.transform.rotation = worldCanvasRot;
             canvasGo.transform.localScale = Vector3.one * 0.001f;
+            canvasTf = canvasGo.transform;
 
             var canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
@@ -280,16 +364,11 @@ namespace LoketNusantara.Gameplay
             textRt.offsetMax = Vector2.zero;
 
             var txt = textGo.GetComponent<Text>();
-            Font builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (builtinFont == null)
-            {
-                builtinFont = Font.CreateDynamicFontFromOSFont("Segoe UI", 24);
-            }
-            txt.font = builtinFont;
+            txt.font = LoketTheme.GetUiFont();
             txt.fontSize = 24;
             txt.fontStyle = FontStyle.Bold;
             txt.alignment = TextAnchor.MiddleCenter;
-            txt.color = new Color(0.96f, 0.88f, 0.62f);
+            txt.color = LoketTheme.AccentAgedBrass;
             return txt;
         }
     }

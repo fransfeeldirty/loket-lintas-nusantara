@@ -114,5 +114,34 @@ namespace LoketNusantara.Tests.EditMode
             Assert.AreEqual(EvaluationStatus.PlaceholderEvaluated, phRes.Status);
             Assert.IsTrue(phRes.Passed);
         }
+
+        [Test]
+        public async Task EvaluateAsync_MonotoneVoiceWithExactWords_FailsBelowSixtyFiveWithIntonationTooFlat()
+        {
+            var fakeTranscriber = new StubTranscriber(_ => "Jangan kau lama-lama kali di situ, bah!");
+            float[] expressiveRef = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 1.4f, 120f, 215f, 135f);
+            float[] flatAttempt = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 1.4f, 150f, 150f, 150f);
+
+            var clip = AudioClip.Create("ref_expressive", expressiveRef.Length, 1, 16000, false);
+            clip.SetData(expressiveRef, 0);
+            var phrase = new PhraseEntry
+            {
+                targetPhrase = "Jangan kau lama-lama kali di situ, bah!",
+                referenceVoiceClip = clip,
+                bakedProsody = ProsodyExtractor.Extract(expressiveRef, 16000).Contour
+            };
+
+            try
+            {
+                var result = await new AccentEvaluator(fakeTranscriber).EvaluateAsync(flatAttempt, phrase, passThreshold: 65);
+                Assert.IsFalse(result.Passed, $"Monotone speech should fail but scored {result.FinalScore}");
+                Assert.LessOrEqual(result.FinalScore, 54);
+                Assert.AreEqual(AccentDiagnostic.IntonationTooFlat, result.Diagnostic);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(clip);
+            }
+        }
     }
 }

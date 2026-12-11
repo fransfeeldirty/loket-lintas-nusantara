@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LoketNusantara.Core;
 using LoketNusantara.Voice;
 using UnityEngine;
@@ -20,6 +21,7 @@ namespace LoketNusantara.Gameplay
     {
         private GameObject _mainMenuPanel;
         private GameObject _hudPlayPanel;
+        private GameObject _settingsBackdropPanel;
         private GameObject _settingsModalPanel;
         private GameObject _reportOverlayPanel;
 
@@ -44,35 +46,51 @@ namespace LoketNusantara.Gameplay
         private Text _pushToTalkLabel;
 
         private Text _mainMenuMicStatusText;
+        private RectTransform _mainMenuMicMeterFill;
+        private Button _mainMenuRecheckMicButton;
         private Button _startShiftButton;
         private Text _settingsMicDeviceText;
         private Text _autoVadToggleLabel;
         private Text _reducedMotionToggleLabel;
+        private Button _closeSettingsButton;
 
         private Text _reportTitleText;
         private Text _reportRankText;
         private Text _reportDetailsText;
         private Button _reportPlayAgainButton;
 
+        private bool _currentBoundPhraseHasClip = true;
+        private bool _pointerHeldOnPtt;
+        private GameObject _preModalSelectedObject;
+        public GameObject CurrentFocusedObject { get; private set; }
+
         private readonly RectTransform[] _waveformBars = new RectTransform[24];
         private readonly Image[] _waveformBarImages = new Image[24];
 
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
-        public bool IsSettingsVisible => _settingsModalPanel != null && _settingsModalPanel.activeSelf;
+        public bool IsSettingsVisible => _settingsBackdropPanel != null && _settingsBackdropPanel.activeSelf;
         public bool IsShiftReportVisible => _reportOverlayPanel != null && _reportOverlayPanel.activeSelf;
         public bool IsExampleBadgeVisible => _exampleBadgeObj != null && _exampleBadgeObj.activeSelf;
         public string ExampleBadgeText => _exampleBadgeText != null ? _exampleBadgeText.text : string.Empty;
         public string ShiftReportRankText => _reportRankText != null ? _reportRankText.text : string.Empty;
 
+        public Button PushToTalkButton => _pushToTalkButton;
+        public Button ReplayExampleButton => _replayExampleButton;
+        public Transform SettingsModalTransform => _settingsModalPanel != null ? _settingsModalPanel.transform : null;
+        public bool IsMainMenuRecheckMicVisible => _mainMenuRecheckMicButton != null && _mainMenuRecheckMicButton.gameObject.activeSelf;
+        public RectTransform MainMenuMicMeterBar => _mainMenuMicMeterFill;
+
         public event Action OnStartShiftRequested;
         public event Action OnReplayExampleRequested;
         public event Action OnPushToTalkDown;
         public event Action OnPushToTalkUp;
+        public event Action OnKeyboardTogglePushToTalkRequested;
         public event Action OnRecheckMicRequested;
         public event Action OnCycleMicDeviceRequested;
         public event Action OnToggleAutoVadRequested;
         public event Action OnToggleReducedMotionRequested;
+        public event Action OnOpenSettingsRequested;
         public event Action OnReturnToMainMenuRequested;
         public event Action OnQuitRequested;
 
@@ -149,7 +167,7 @@ namespace LoketNusantara.Gameplay
             _topPatienceText = CreateLabel("PatienceText", topBar.transform, "Kesabaran Tamu: 3/3", 22, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.28f, 0f), new Vector2(0.58f, 1f));
             _topSpText = CreateLabel("SpText", topBar.transform, "Surat Peringatan (SP): 0/3", 22, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.60f, 0f), new Vector2(0.84f, 1f));
 
-            CreateAccessibleButton("BtnOpenSettings", topBar.transform, "Pengaturan [Esc]", new Vector2(0.85f, 0.14f), new Vector2(0.985f, 0.86f), false, () => ToggleSettingsModal());
+            CreateAccessibleButton("BtnOpenSettings", topBar.transform, "Pengaturan [Esc]", new Vector2(0.85f, 0.14f), new Vector2(0.985f, 0.86f), false, () => RequestToggleSettings());
 
             GameObject subPanel = CreatePanel(
                 "NpcSubtitleStrip",
@@ -199,18 +217,39 @@ namespace LoketNusantara.Gameplay
                 _waveformBarImages[i] = bar.GetComponent<Image>();
             }
 
-            _replayExampleButton = CreateAccessibleButton("BtnReplayExample", card.transform, "Dengar Contoh [Spasi]", new Vector2(0.04f, 0.06f), new Vector2(0.34f, 0.25f), false, () => OnReplayExampleRequested?.Invoke());
+            _replayExampleButton = CreateAccessibleButton("BtnReplayExample", card.transform, "Dengar Contoh [Spasi]", new Vector2(0.04f, 0.06f), new Vector2(0.34f, 0.25f), false, () =>
+            {
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnReplayExampleRequested?.Invoke();
+                }
+            });
 
             _exampleBadgeObj = CreatePanel("ExampleHonestyBadge", card.transform, new Vector2(0.35f, 0.08f), new Vector2(0.51f, 0.23f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
             AddBrassBorder(_exampleBadgeObj, 1f);
             _exampleBadgeText = CreateLabel("BadgeLabel", _exampleBadgeObj.transform, "[CONTOH AWAL]", 16, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, Vector2.zero, Vector2.one);
 
-            _pushToTalkButton = CreateAccessibleButton("BtnPushToTalk", card.transform, "Tahan [V] atau Klik Tahan untuk Bicara", new Vector2(0.53f, 0.06f), new Vector2(0.96f, 0.25f), true, null);
+            _pushToTalkButton = CreateAccessibleButton("BtnPushToTalk", card.transform, "Tahan [V] atau Klik Tahan untuk Bicara", new Vector2(0.53f, 0.06f), new Vector2(0.96f, 0.25f), true, () =>
+            {
+                if (_pointerHeldOnPtt)
+                {
+                    _pointerHeldOnPtt = false;
+                    return;
+                }
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnKeyboardTogglePushToTalkRequested?.Invoke();
+                }
+            });
             _pushToTalkLabel = _pushToTalkButton.GetComponentInChildren<Text>();
 
             var trigger = _pushToTalkButton.gameObject.AddComponent<EventTrigger>();
             var downEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-            downEntry.callback.AddListener(_ => OnPushToTalkDown?.Invoke());
+            downEntry.callback.AddListener(_ =>
+            {
+                _pointerHeldOnPtt = true;
+                OnPushToTalkDown?.Invoke();
+            });
             trigger.triggers.Add(downEntry);
 
             var upEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
@@ -226,17 +265,24 @@ namespace LoketNusantara.Gameplay
 
         private void BuildMainMenuLayer(Transform root)
         {
-            _mainMenuPanel = CreatePanel("MainMenuOverlay", root, new Vector2(0.22f, 0.16f), new Vector2(0.78f, 0.84f), Vector2.zero, Vector2.zero, LoketTheme.PanelDarkTeak);
+            _mainMenuPanel = CreatePanel("MainMenuOverlay", root, new Vector2(0.20f, 0.12f), new Vector2(0.80f, 0.88f), Vector2.zero, Vector2.zero, LoketTheme.PanelDarkTeak);
             AddBrassBorder(_mainMenuPanel, 3f);
 
-            CreateLabel("Title", _mainMenuPanel.transform, "LOKET LINTAS NUSANTARA", 42, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.93f));
-            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Acak per Shift, Maksimal SP 2)", 22, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.64f), new Vector2(0.94f, 0.78f));
+            CreateLabel("Title", _mainMenuPanel.transform, "LOKET LINTAS NUSANTARA", 42, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.94f));
+            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Acak per Shift, Maksimal SP 2)", 21, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.68f), new Vector2(0.94f, 0.80f));
 
-            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.50f), new Vector2(0.92f, 0.62f));
+            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 19, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.58f), new Vector2(0.92f, 0.67f));
 
-            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.34f), new Vector2(0.76f, 0.46f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.20f), new Vector2(0.76f, 0.31f), false, () => ToggleSettingsModal());
-            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.17f), false, () => OnQuitRequested?.Invoke());
+            GameObject meterTrack = CreatePanel("MainMenuMicMeterTrack", _mainMenuPanel.transform, new Vector2(0.24f, 0.52f), new Vector2(0.76f, 0.56f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+            AddBrassBorder(meterTrack, 1f);
+            GameObject meterFill = CreatePanel("MainMenuMicMeterFill", meterTrack.transform, Vector2.zero, new Vector2(0.08f, 1f), Vector2.zero, Vector2.zero, LoketTheme.AccentAgedBrass);
+            _mainMenuMicMeterFill = meterFill.GetComponent<RectTransform>();
+
+            _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.42f), new Vector2(0.72f, 0.50f), false, () => OnRecheckMicRequested?.Invoke());
+
+            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.29f), new Vector2(0.76f, 0.40f), true, () => OnStartShiftRequested?.Invoke());
+            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.17f), new Vector2(0.76f, 0.27f), false, () => RequestToggleSettings());
+            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.05f), new Vector2(0.76f, 0.15f), false, () => OnQuitRequested?.Invoke());
         }
 
         private void BuildReportLayer(Transform root)
@@ -256,14 +302,16 @@ namespace LoketNusantara.Gameplay
 
         private void BuildSettingsModalLayer(Transform root)
         {
-            _settingsModalPanel = CreatePanel("SettingsModal", root, new Vector2(0.25f, 0.18f), new Vector2(0.75f, 0.82f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
+            _settingsBackdropPanel = CreatePanel("SettingsModalBackdrop", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.04f, 0.03f, 0.02f, 0.78f));
+
+            _settingsModalPanel = CreatePanel("SettingsModal", _settingsBackdropPanel.transform, new Vector2(0.25f, 0.18f), new Vector2(0.75f, 0.82f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
             AddBrassBorder(_settingsModalPanel, 3f);
 
             CreateLabel("SettingsHeading", _settingsModalPanel.transform, "PENGATURAN AUDIO & AKSESIBILITAS", 30, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.06f, 0.82f), new Vector2(0.94f, 0.94f));
             _settingsMicDeviceText = CreateLabel("MicDeviceLabel", _settingsModalPanel.transform, "Mikrofon Aktif: -", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.68f), new Vector2(0.94f, 0.80f));
 
-            CreateAccessibleButton("BtnCycleMic", _settingsModalPanel.transform, "Ganti Perangkat Mikrofon", new Vector2(0.10f, 0.54f), new Vector2(0.52f, 0.65f), false, () => OnCycleMicDeviceRequested?.Invoke());
-            CreateAccessibleButton("BtnRecheckMicModal", _settingsModalPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.55f, 0.54f), new Vector2(0.90f, 0.65f), false, () => OnRecheckMicRequested?.Invoke());
+            Button btnCycle = CreateAccessibleButton("BtnCycleMic", _settingsModalPanel.transform, "Ganti Perangkat Mikrofon", new Vector2(0.10f, 0.54f), new Vector2(0.52f, 0.65f), false, () => OnCycleMicDeviceRequested?.Invoke());
+            Button btnRecheck = CreateAccessibleButton("BtnRecheckMicModal", _settingsModalPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.55f, 0.54f), new Vector2(0.90f, 0.65f), false, () => OnRecheckMicRequested?.Invoke());
 
             Button vadBtn = CreateAccessibleButton("BtnToggleVad", _settingsModalPanel.transform, "Mode Bicara: Tahan Tombol V (Push-to-Talk)", new Vector2(0.15f, 0.39f), new Vector2(0.85f, 0.50f), false, () => OnToggleAutoVadRequested?.Invoke());
             _autoVadToggleLabel = vadBtn.GetComponentInChildren<Text>();
@@ -271,8 +319,39 @@ namespace LoketNusantara.Gameplay
             Button motionBtn = CreateAccessibleButton("BtnToggleMotion", _settingsModalPanel.transform, "Gerak Paralaks Kamera: Aktif", new Vector2(0.15f, 0.24f), new Vector2(0.85f, 0.35f), false, () => OnToggleReducedMotionRequested?.Invoke());
             _reducedMotionToggleLabel = motionBtn.GetComponentInChildren<Text>();
 
-            CreateAccessibleButton("BtnCloseSettings", _settingsModalPanel.transform, "Tutup Pengaturan [Esc]", new Vector2(0.28f, 0.08f), new Vector2(0.72f, 0.19f), true, () => SetSettingsVisible(false));
-            _settingsModalPanel.SetActive(false);
+            _closeSettingsButton = CreateAccessibleButton("BtnCloseSettings", _settingsModalPanel.transform, "Tutup Pengaturan [Esc]", new Vector2(0.28f, 0.08f), new Vector2(0.72f, 0.19f), true, () => SetSettingsVisible(false));
+
+            WireCircularVerticalNavigation(new Selectable[] { btnCycle, btnRecheck, vadBtn, motionBtn, _closeSettingsButton });
+            _settingsBackdropPanel.SetActive(false);
+        }
+
+        private static void WireCircularVerticalNavigation(Selectable[] controls)
+        {
+            for (int i = 0; i < controls.Length; i++)
+            {
+                Selectable prev = controls[(i - 1 + controls.Length) % controls.Length];
+                Selectable next = controls[(i + 1) % controls.Length];
+                controls[i].navigation = new Navigation
+                {
+                    mode = Navigation.Mode.Explicit,
+                    selectOnUp = prev,
+                    selectOnLeft = prev,
+                    selectOnDown = next,
+                    selectOnRight = next
+                };
+            }
+        }
+
+        private void RequestToggleSettings()
+        {
+            if (OnOpenSettingsRequested != null)
+            {
+                OnOpenSettingsRequested.Invoke();
+            }
+            else
+            {
+                ToggleSettingsModal();
+            }
         }
 
         public void ShowMainMenu()
@@ -280,7 +359,7 @@ namespace LoketNusantara.Gameplay
             _mainMenuPanel.SetActive(true);
             _hudPlayPanel.SetActive(false);
             _reportOverlayPanel.SetActive(false);
-            _settingsModalPanel.SetActive(false);
+            SetSettingsVisible(false);
             SelectForKeyboard(_startShiftButton);
         }
 
@@ -288,6 +367,7 @@ namespace LoketNusantara.Gameplay
         {
             _mainMenuPanel.SetActive(false);
             _reportOverlayPanel.SetActive(false);
+            SetSettingsVisible(false);
             _hudPlayPanel.SetActive(true);
             _stampBanner.SetActive(false);
             SelectForKeyboard(_pushToTalkButton);
@@ -300,10 +380,96 @@ namespace LoketNusantara.Gameplay
 
         public void SetSettingsVisible(bool visible)
         {
-            if (_settingsModalPanel != null)
+            if (_settingsBackdropPanel == null)
             {
-                _settingsModalPanel.SetActive(visible);
+                return;
             }
+
+            EventSystem es = ResolveEventSystem();
+            if (visible && !_settingsBackdropPanel.activeSelf)
+            {
+                _preModalSelectedObject = (es != null && es.currentSelectedGameObject != null)
+                    ? es.currentSelectedGameObject
+                    : CurrentFocusedObject;
+                _settingsBackdropPanel.SetActive(true);
+                SelectForKeyboard(_closeSettingsButton);
+            }
+            else if (!visible && _settingsBackdropPanel.activeSelf)
+            {
+                _settingsBackdropPanel.SetActive(false);
+                if (_preModalSelectedObject != null && _preModalSelectedObject.activeInHierarchy)
+                {
+                    CurrentFocusedObject = _preModalSelectedObject;
+                    if (es != null)
+                    {
+                        es.SetSelectedGameObject(_preModalSelectedObject);
+                    }
+                }
+            }
+        }
+
+        public void CycleSelectableFocus(bool backward)
+        {
+            EventSystem es = ResolveEventSystem();
+            Transform activeScope = GetActiveNavigationScope();
+            if (activeScope == null)
+            {
+                return;
+            }
+
+            Selectable[] all = activeScope.GetComponentsInChildren<Selectable>(false);
+            var activeList = new List<Selectable>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].IsInteractable() && all[i].navigation.mode != Navigation.Mode.None)
+                {
+                    activeList.Add(all[i]);
+                }
+            }
+
+            if (activeList.Count == 0)
+            {
+                return;
+            }
+
+            GameObject current = (es != null && es.currentSelectedGameObject != null)
+                ? es.currentSelectedGameObject
+                : CurrentFocusedObject;
+            int idx = activeList.FindIndex(s => s.gameObject == current);
+            int nextIdx;
+            if (idx < 0)
+            {
+                nextIdx = 0;
+            }
+            else
+            {
+                nextIdx = backward
+                    ? (idx - 1 + activeList.Count) % activeList.Count
+                    : (idx + 1) % activeList.Count;
+            }
+
+            CurrentFocusedObject = activeList[nextIdx].gameObject;
+            if (es != null)
+            {
+                es.SetSelectedGameObject(CurrentFocusedObject);
+            }
+        }
+
+        private Transform GetActiveNavigationScope()
+        {
+            if (IsSettingsVisible)
+            {
+                return _settingsModalPanel.transform;
+            }
+            if (IsShiftReportVisible)
+            {
+                return _reportOverlayPanel.transform;
+            }
+            if (IsMainMenuVisible)
+            {
+                return _mainMenuPanel.transform;
+            }
+            return _hudPlayPanel != null ? _hudPlayPanel.transform : null;
         }
 
         public void UpdateMicrophoneSummary(string deviceName, bool hasMic, bool autoVad, bool reducedMotion)
@@ -312,6 +478,10 @@ namespace LoketNusantara.Gameplay
             if (_mainMenuMicStatusText != null)
             {
                 _mainMenuMicStatusText.text = label;
+            }
+            if (_mainMenuRecheckMicButton != null)
+            {
+                _mainMenuRecheckMicButton.gameObject.SetActive(!hasMic);
             }
             if (_settingsMicDeviceText != null)
             {
@@ -331,6 +501,15 @@ namespace LoketNusantara.Gameplay
             }
         }
 
+        public void UpdateMainMenuMicMeter(float normalizedLevel)
+        {
+            if (_mainMenuMicMeterFill != null)
+            {
+                float w = Mathf.Clamp(normalizedLevel, 0.04f, 1.0f);
+                _mainMenuMicMeterFill.anchorMax = new Vector2(w, 1f);
+            }
+        }
+
         public void SetHudState(HudState state, string detailMessage = null)
         {
             CurrentState = state;
@@ -343,7 +522,7 @@ namespace LoketNusantara.Gameplay
             {
                 case HudState.LoadingModel:
                     _stateStatusText.text = detailMessage ?? "Memuat model suara Bahasa Indonesia...";
-                    SetControlsInteractable(false);
+                    SetControlsInteractable(pushToTalk: false, replayExample: false);
                     break;
                 case HudState.Ready:
                     _stateStatusText.text = detailMessage ?? "Siap menerima suara";
@@ -351,7 +530,7 @@ namespace LoketNusantara.Gameplay
                     {
                         _pushToTalkLabel.text = "Tahan [V] atau Klik Tahan untuk Bicara";
                     }
-                    SetControlsInteractable(true);
+                    SetControlsInteractable(pushToTalk: true, replayExample: _currentBoundPhraseHasClip);
                     break;
                 case HudState.Recording:
                     _stateStatusText.text = detailMessage ?? "Merekam suara... Lepas tombol saat selesai";
@@ -359,11 +538,11 @@ namespace LoketNusantara.Gameplay
                     {
                         _pushToTalkLabel.text = "Sedang Merekam... (Lepas untuk Menilai)";
                     }
-                    SetControlsInteractable(true);
+                    SetControlsInteractable(pushToTalk: true, replayExample: false);
                     break;
                 case HudState.Evaluating:
                     _stateStatusText.text = detailMessage ?? "Menilai logat dan kata...";
-                    SetControlsInteractable(false);
+                    SetControlsInteractable(pushToTalk: false, replayExample: false);
                     break;
                 case HudState.MicError:
                     string err = string.IsNullOrWhiteSpace(detailMessage)
@@ -374,7 +553,7 @@ namespace LoketNusantara.Gameplay
                     {
                         _micErrorText.text = err;
                     }
-                    SetControlsInteractable(true);
+                    SetControlsInteractable(pushToTalk: true, replayExample: _currentBoundPhraseHasClip);
                     break;
             }
         }
@@ -410,7 +589,9 @@ namespace LoketNusantara.Gameplay
             _challengeHeaderText.text = $"TIRUKAN LOGAT {tribe.tribeDisplayName.ToUpperInvariant()} ({tribe.regionName.ToUpperInvariant()})";
             _challengePhraseText.text = $"\"{phrase.targetPhrase}\"";
 
-            if (phrase.referenceVoiceClip == null)
+            _currentBoundPhraseHasClip = phrase.referenceVoiceClip != null;
+
+            if (!_currentBoundPhraseHasClip)
             {
                 _replayExampleButton.interactable = false;
                 _exampleBadgeObj.SetActive(true);
@@ -418,13 +599,13 @@ namespace LoketNusantara.Gameplay
             }
             else if (!phrase.isHumanRecorded)
             {
-                _replayExampleButton.interactable = true;
+                _replayExampleButton.interactable = CurrentState == HudState.Ready || CurrentState == HudState.MicError;
                 _exampleBadgeObj.SetActive(true);
                 _exampleBadgeText.text = "[CONTOH AWAL]";
             }
             else
             {
-                _replayExampleButton.interactable = true;
+                _replayExampleButton.interactable = CurrentState == HudState.Ready || CurrentState == HudState.MicError;
                 _exampleBadgeObj.SetActive(false);
                 _exampleBadgeText.text = string.Empty;
             }
@@ -530,20 +711,35 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        private void SetControlsInteractable(bool interactable)
+        private void SetControlsInteractable(bool pushToTalk, bool replayExample)
         {
             if (_pushToTalkButton != null)
             {
-                _pushToTalkButton.interactable = interactable;
+                _pushToTalkButton.interactable = pushToTalk;
+            }
+            if (_replayExampleButton != null)
+            {
+                _replayExampleButton.interactable = replayExample;
             }
         }
 
-        private static void SelectForKeyboard(Selectable control)
+        private void SelectForKeyboard(Selectable control)
         {
-            if (control != null && EventSystem.current != null)
+            if (control == null)
             {
-                EventSystem.current.SetSelectedGameObject(control.gameObject);
+                return;
             }
+            CurrentFocusedObject = control.gameObject;
+            EventSystem es = ResolveEventSystem();
+            if (es != null)
+            {
+                es.SetSelectedGameObject(control.gameObject);
+            }
+        }
+
+        private static EventSystem ResolveEventSystem()
+        {
+            return EventSystem.current != null ? EventSystem.current : FindFirstObjectByType<EventSystem>();
         }
 
         private static GameObject CreatePanel(
