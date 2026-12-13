@@ -1,10 +1,12 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using LoketNusantara.Core;
 using LoketNusantara.Voice;
 using UnityEngine;
+using UnityEngine.Video;
 using Whisper;
 
 namespace LoketNusantara.Gameplay
@@ -34,6 +36,10 @@ namespace LoketNusantara.Gameplay
         private PlayerProgressData _progressData;
         private AudioSource _previewAudioSource;
         private AudioSource _playerReplayAudioSource;
+        private VideoPlayer _introVideoPlayer;
+        private AudioSource _introVideoAudioSource;
+        private RenderTexture _introVideoRenderTexture;
+        private bool _isPlayingIntroVideo;
         private Coroutine _compareRoutine;
         private List<ShiftGuestAssignment> _activeQueue = new List<ShiftGuestAssignment>();
 
@@ -140,6 +146,7 @@ namespace LoketNusantara.Gameplay
 
         private void OnDestroy()
         {
+            StopIntroVideoPlayback();
             StopVoiceComparisonAndReplay();
             _voiceReplayBuffer.Dispose();
             if (_micService != null)
@@ -158,6 +165,7 @@ namespace LoketNusantara.Gameplay
 
             hudView.OnStartShiftRequested += HandleStartShiftMenuAction;
             hudView.OnReplayStoryRequested += StartStoryOnboarding;
+            hudView.OnSkipIntroVideoRequested += HandleSkipOrCompleteIntroVideo;
             hudView.OnOpenDialectHandbookRequested += OpenDialectHandbook;
             hudView.OnCloseDialectHandbookRequested += StopPreviewAudio;
             hudView.OnPreviewTribeGreetingRequested += PreviewTribeGreetingAudio;
@@ -198,13 +206,149 @@ namespace LoketNusantara.Gameplay
             StartNewShift();
         }
 
+        public static string ResolveIntroVideoPath(string streamingAssetsRoot)
+        {
+            if (string.IsNullOrWhiteSpace(streamingAssetsRoot))
+            {
+                return null;
+            }
+
+            string mp4Path = Path.Combine(streamingAssetsRoot, "Video", "LoketIntro.mp4");
+            if (File.Exists(mp4Path))
+            {
+                return mp4Path;
+            }
+
+            string webmPath = Path.Combine(streamingAssetsRoot, "Video", "LoketIntro.webm");
+            if (File.Exists(webmPath))
+            {
+                return webmPath;
+            }
+
+            return null;
+        }
+
         public void StartStoryOnboarding()
         {
             StopPreviewAudio();
+            StopVoiceComparisonAndReplay();
+            StopIntroVideoPlayback();
+
+            if (Application.isPlaying && hudView != null)
+            {
+                string videoPath = ResolveIntroVideoPath(Application.streamingAssetsPath);
+                if (!string.IsNullOrEmpty(videoPath))
+                {
+                    BeginIntroVideoPlayback(videoPath);
+                    return;
+                }
+            }
+
             _onboarding.BeginOnboarding();
             if (hudView != null)
             {
                 hudView.ShowStoryOnboarding(_onboarding);
+            }
+        }
+
+        private void BeginIntroVideoPlayback(string videoPath)
+        {
+            if (_introVideoPlayer == null)
+            {
+                _introVideoPlayer = gameObject.AddComponent<VideoPlayer>();
+                _introVideoPlayer.playOnAwake = false;
+                _introVideoPlayer.isLooping = false;
+                _introVideoPlayer.renderMode = VideoRenderMode.RenderTexture;
+                _introVideoPlayer.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            }
+
+            if (_introVideoAudioSource == null)
+            {
+                _introVideoAudioSource = gameObject.AddComponent<AudioSource>();
+                _introVideoAudioSource.playOnAwake = false;
+                _introVideoAudioSource.spatialBlend = 0f;
+            }
+
+            if (_introVideoRenderTexture == null)
+            {
+                _introVideoRenderTexture = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32);
+                _introVideoRenderTexture.Create();
+            }
+
+            _introVideoPlayer.targetTexture = _introVideoRenderTexture;
+            _introVideoPlayer.SetTargetAudioSource(0, _introVideoAudioSource);
+            _introVideoPlayer.source = VideoSource.Url;
+            _introVideoPlayer.url = new Uri(videoPath).AbsoluteUri;
+            _introVideoPlayer.loopPointReached -= HandleIntroVideoFinished;
+            _introVideoPlayer.loopPointReached += HandleIntroVideoFinished;
+            _introVideoPlayer.errorReceived -= HandleIntroVideoError;
+            _introVideoPlayer.errorReceived += HandleIntroVideoError;
+
+            _isPlayingIntroVideo = true;
+            hudView.ShowIntroVideoOverlay(_introVideoRenderTexture);
+            _introVideoPlayer.Play();
+        }
+
+        private void HandleIntroVideoFinished(VideoPlayer _)
+        {
+            HandleSkipOrCompleteIntroVideo();
+        }
+
+        private void HandleIntroVideoError(VideoPlayer _, string message)
+        {
+            Debug.LogWarning($"[ShiftSessionController] Gagal memutar video prolog: {message}. Beralih ke kartu cerita.");
+            StopIntroVideoPlayback();
+            _onboarding.BeginOnboarding();
+            if (hudView != null)
+            {
+                hudView.ShowStoryOnboarding(_onboarding);
+            }
+        }
+
+        private void HandleSkipOrCompleteIntroVideo()
+        {
+            if (!_isPlayingIntroVideo && (hudView == null || !hudView.IsIntroVideoVisible))
+            {
+                return;
+            }
+
+            StopIntroVideoPlayback();
+            _onboarding.BeginMicCheckOnly();
+            if (hudView != null)
+            {
+                hudView.ShowStoryOnboarding(_onboarding);
+            }
+        }
+
+        private void StopIntroVideoPlayback()
+        {
+            _isPlayingIntroVideo = false;
+            if (_introVideoPlayer != null)
+            {
+                _introVideoPlayer.loopPointReached -= HandleIntroVideoFinished;
+                _introVideoPlayer.errorReceived -= HandleIntroVideoError;
+                if (_introVideoPlayer.isPlaying)
+                {
+                    _introVideoPlayer.Stop();
+                }
+                _introVideoPlayer.targetTexture = null;
+            }
+            if (_introVideoAudioSource != null && _introVideoAudioSource.isPlaying)
+            {
+                _introVideoAudioSource.Stop();
+            }
+            if (_introVideoRenderTexture != null)
+            {
+                _introVideoRenderTexture.Release();
+                if (Application.isPlaying)
+                {
+                    Destroy(_introVideoRenderTexture);
+                }
+                else
+                {
+                    DestroyImmediate(_introVideoRenderTexture);
+                }
+                _introVideoRenderTexture = null;
             }
         }
 
@@ -356,6 +500,7 @@ namespace LoketNusantara.Gameplay
         {
             StopAllCoroutines();
             StopPreviewAudio();
+            StopIntroVideoPlayback();
             StopVoiceComparisonAndReplay();
             _voiceReplayBuffer.ResetShift();
             _shiftGenerationId++;
@@ -406,6 +551,7 @@ namespace LoketNusantara.Gameplay
         {
             StopAllCoroutines();
             StopPreviewAudio();
+            StopIntroVideoPlayback();
             StopVoiceComparisonAndReplay();
             _shiftGenerationId++;
             _isShiftActive = false;
@@ -1130,6 +1276,15 @@ namespace LoketNusantara.Gameplay
             {
                 bool backward = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 hudView.CycleSelectableFocus(backward);
+            }
+
+            if (_isPlayingIntroVideo || (hudView != null && hudView.IsIntroVideoVisible))
+            {
+                if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space))
+                {
+                    HandleSkipOrCompleteIntroVideo();
+                }
+                return;
             }
 
             if (Input.GetKeyDown(KeyCode.Escape))

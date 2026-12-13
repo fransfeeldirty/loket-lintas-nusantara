@@ -88,6 +88,13 @@ namespace LoketNusantara.Gameplay
             MicCheckStatusText = "Tahan [V] atau klik tombol kuningan di bawah, lalu ucapkan apa saja seperti 'Halo Loket!'";
         }
 
+        public void BeginMicCheckOnly()
+        {
+            CurrentStage = OnboardingStage.MicCheck;
+            IsMicCheckPassed = false;
+            MicCheckStatusText = "Tahan [V] atau klik tombol kuningan di bawah, lalu ucapkan apa saja seperti 'Halo Loket!'";
+        }
+
         public void NextCard()
         {
             switch (CurrentStage)

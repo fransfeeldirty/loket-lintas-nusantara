@@ -21,6 +21,9 @@ namespace LoketNusantara.Gameplay
     {
         private GameObject _mainMenuPanel;
         private GameObject _hudPlayPanel;
+        private GameObject _introVideoPanel;
+        private RawImage _introVideoRawImage;
+        private Button _skipIntroVideoButton;
         private GameObject _storyOnboardingPanel;
         private GameObject _dialectHandbookPanel;
         private GameObject _settingsBackdropPanel;
@@ -98,6 +101,7 @@ namespace LoketNusantara.Gameplay
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
         public bool IsGameplayHudVisible => _hudPlayPanel != null && _hudPlayPanel.activeSelf;
+        public bool IsIntroVideoVisible => _introVideoPanel != null && _introVideoPanel.activeSelf;
         public bool IsStoryOnboardingVisible => _storyOnboardingPanel != null && _storyOnboardingPanel.activeSelf;
         public bool IsDialectHandbookVisible => _dialectHandbookPanel != null && _dialectHandbookPanel.activeSelf;
         public string DialectHandbookSummaryText => _dialectHandbookSummaryText;
@@ -125,6 +129,7 @@ namespace LoketNusantara.Gameplay
 
         public event Action OnStartShiftRequested;
         public event Action OnReplayStoryRequested;
+        public event Action OnSkipIntroVideoRequested;
         public event Action OnOpenDialectHandbookRequested;
         public event Action OnCloseDialectHandbookRequested;
         public event Action<TribeProfile> OnPreviewTribeGreetingRequested;
@@ -197,6 +202,7 @@ namespace LoketNusantara.Gameplay
 
             BuildHudPlayLayer(rootCanvas.transform);
             BuildMainMenuLayer(rootCanvas.transform);
+            BuildIntroVideoLayer(rootCanvas.transform);
             BuildStoryOnboardingLayer(rootCanvas.transform);
             BuildDialectHandbookLayer(rootCanvas.transform);
             BuildReportLayer(rootCanvas.transform);
@@ -447,6 +453,37 @@ namespace LoketNusantara.Gameplay
             return txt != null ? txt.color : Color.clear;
         }
 
+        private void BuildIntroVideoLayer(Transform root)
+        {
+            _introVideoPanel = CreatePanel("IntroVideoOverlay", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.047f, 0.035f, 0.027f, 1f));
+
+            var videoGo = new GameObject("IntroVideoSurface", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            videoGo.transform.SetParent(_introVideoPanel.transform, false);
+            var rt = videoGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            _introVideoRawImage = videoGo.GetComponent<RawImage>();
+            _introVideoRawImage.color = Color.white;
+            _introVideoRawImage.raycastTarget = false;
+
+            var fitter = videoGo.GetComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fitter.aspectRatio = 16f / 9f;
+
+            _skipIntroVideoButton = CreateAccessibleButton("BtnSkipIntroVideo", _introVideoPanel.transform, "Lewati Video [Spasi/Esc]", new Vector2(0.74f, 0.04f), new Vector2(0.96f, 0.12f), true, () =>
+            {
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnSkipIntroVideoRequested?.Invoke();
+                }
+            });
+
+            _introVideoPanel.SetActive(false);
+        }
+
         private void BuildDialectHandbookLayer(Transform root)
         {
             _dialectHandbookPanel = CreatePanel("DialectHandbookOverlay", root, new Vector2(0.14f, 0.10f), new Vector2(0.86f, 0.90f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
@@ -599,6 +636,10 @@ namespace LoketNusantara.Gameplay
             {
                 _hudPlayPanel.SetActive(false);
             }
+            if (_introVideoPanel != null)
+            {
+                _introVideoPanel.SetActive(false);
+            }
             if (_storyOnboardingPanel != null)
             {
                 _storyOnboardingPanel.SetActive(false);
@@ -612,6 +653,21 @@ namespace LoketNusantara.Gameplay
                 _reportOverlayPanel.SetActive(false);
             }
             SetSettingsVisible(false);
+        }
+
+        public void ShowIntroVideoOverlay(Texture targetTexture)
+        {
+            if (_introVideoPanel == null)
+            {
+                return;
+            }
+            HideAllPrimaryPanels();
+            if (_introVideoRawImage != null)
+            {
+                _introVideoRawImage.texture = targetTexture;
+            }
+            _introVideoPanel.SetActive(true);
+            SelectForKeyboard(_skipIntroVideoButton);
         }
 
         public void ShowMainMenu()
@@ -896,6 +952,10 @@ namespace LoketNusantara.Gameplay
             if (IsSettingsVisible)
             {
                 return _settingsModalPanel.transform;
+            }
+            if (IsIntroVideoVisible)
+            {
+                return _introVideoPanel.transform;
             }
             if (IsDialectHandbookVisible)
             {

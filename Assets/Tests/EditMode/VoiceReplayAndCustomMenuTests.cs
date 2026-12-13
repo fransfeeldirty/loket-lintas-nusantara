@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using LoketNusantara.Core;
 using LoketNusantara.Gameplay;
@@ -193,6 +194,60 @@ namespace LoketNusantara.Tests.EditMode
             finally
             {
                 UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void IntroVideoHook_FallsBackToStoryCardsWhenVideoAbsent_AndResolvesPathWhenPresent()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), $"loket_video_test_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                Assert.IsNull(ShiftSessionController.ResolveIntroVideoPath(tempDir));
+
+                string videoDir = Path.Combine(tempDir, "Video");
+                Directory.CreateDirectory(videoDir);
+                string dummyMp4 = Path.Combine(videoDir, "LoketIntro.mp4");
+                File.WriteAllBytes(dummyMp4, new byte[] { 0x00, 0x00, 0x00, 0x18 });
+
+                Assert.AreEqual(dummyMp4, ShiftSessionController.ResolveIntroVideoPath(tempDir));
+                Assert.IsNotNull(
+                    ShiftSessionController.ResolveIntroVideoPath(Application.streamingAssetsPath),
+                    "Expected real Blender intro video at Assets/StreamingAssets/Video/LoketIntro.mp4");
+
+                var onboarding = new StoryOnboardingController();
+                onboarding.BeginMicCheckOnly();
+                Assert.AreEqual(OnboardingStage.MicCheck, onboarding.CurrentStage);
+
+                var canvasGo = new GameObject("IntroVideoHudCanvas", typeof(Canvas));
+                try
+                {
+                    var hud = canvasGo.AddComponent<LoketHudView>();
+                    hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                    bool skipped = false;
+                    hud.OnSkipIntroVideoRequested += () => skipped = true;
+                    hud.ShowIntroVideoOverlay(null);
+                    Assert.IsTrue(hud.IsIntroVideoVisible);
+                    Assert.IsFalse(hud.IsMainMenuVisible);
+
+                    Button skipBtn = hud.transform.Find("IntroVideoOverlay/BtnSkipIntroVideo")?.GetComponent<Button>();
+                    Assert.IsNotNull(skipBtn);
+                    skipBtn.onClick.Invoke();
+                    Assert.IsTrue(skipped);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(canvasGo);
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
             }
         }
 
