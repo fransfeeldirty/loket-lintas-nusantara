@@ -54,6 +54,7 @@ namespace LoketNusantara.Gameplay
 
         public int CurrentGuestPatience => _scoreCalculator != null ? _scoreCalculator.CurrentGuestPatience : 3;
         public int CurrentSpCount => _scoreCalculator != null ? _scoreCalculator.SpCount : 0;
+        public OnboardingStage CurrentOnboardingStage => _onboarding.CurrentStage;
         public PlayerProgressData ProgressData => _progressData ?? (_progressData = LocalProgressStore.Load());
 
         public void BindSceneDependencies(
@@ -153,11 +154,13 @@ namespace LoketNusantara.Gameplay
             hudView.OnStartShiftRequested += HandleStartShiftMenuAction;
             hudView.OnReplayStoryRequested += StartStoryOnboarding;
             hudView.OnOpenDialectHandbookRequested += OpenDialectHandbook;
+            hudView.OnCloseDialectHandbookRequested += StopPreviewAudio;
             hudView.OnPreviewTribeGreetingRequested += PreviewTribeGreetingAudio;
             hudView.OnOnboardingNextRequested += HandleOnboardingNext;
             hudView.OnOnboardingSkipRequested += HandleOnboardingSkip;
             hudView.OnOnboardingMicTestDown += HandleOnboardingMicTestDown;
             hudView.OnOnboardingMicTestUp += HandleOnboardingMicTestUp;
+            hudView.OnKeyboardToggleOnboardingMicTestRequested += HandleKeyboardToggleOnboardingMicTest;
             hudView.OnReplayExampleRequested += ReplayReferenceExample;
             hudView.OnPushToTalkDown += HandlePushToTalkPressed;
             hudView.OnPushToTalkUp += () => _ = HandlePushToTalkReleasedAsync();
@@ -202,7 +205,12 @@ namespace LoketNusantara.Gameplay
             _progressData = data ?? new PlayerProgressData();
         }
 
-        private void HandleOnboardingNext()
+        public static bool ShouldTriggerStorySpaceShortcut(bool isSpaceKeyDown, bool isOnboardingUiButtonSelected)
+        {
+            return isSpaceKeyDown && !isOnboardingUiButtonSelected;
+        }
+
+        public void HandleOnboardingNext()
         {
             if (_onboarding.CurrentStage == OnboardingStage.MicCheck)
             {
@@ -238,15 +246,33 @@ namespace LoketNusantara.Gameplay
             StartNewShift();
         }
 
+        private void HandleKeyboardToggleOnboardingMicTest()
+        {
+            if (_micService != null && _micService.IsRecording)
+            {
+                HandleOnboardingMicTestUp();
+            }
+            else
+            {
+                HandleOnboardingMicTestDown();
+            }
+        }
+
         private void HandleOnboardingMicTestDown()
         {
             if (!_onboarding.IsActive || _onboarding.CurrentStage != OnboardingStage.MicCheck || _micService == null)
             {
                 return;
             }
-            if (!_micService.TryBeginRecording(out _))
+            if (!_micService.TryBeginRecording(out string errorMessage))
             {
-                HandleRecheckMicrophone();
+                _micService.RefreshDevices();
+                SyncSettingsToHud();
+                _onboarding.SetMicAvailabilityStatus(_micService.HasMicrophone, _micService.SelectedDevice, errorMessage);
+                if (hudView != null)
+                {
+                    hudView.ShowStoryOnboarding(_onboarding);
+                }
             }
         }
 
@@ -256,7 +282,7 @@ namespace LoketNusantara.Gameplay
             {
                 return;
             }
-            if (_micService.TryEndRecordingAndGetPcm16k(out float[] pcm, out _))
+            if (_micService.TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage))
             {
                 _onboarding.EvaluateMicCheckSample(pcm);
                 if (hudView != null)
@@ -264,10 +290,21 @@ namespace LoketNusantara.Gameplay
                     hudView.ShowStoryOnboarding(_onboarding);
                 }
             }
+            else
+            {
+                _micService.RefreshDevices();
+                SyncSettingsToHud();
+                _onboarding.SetMicAvailabilityStatus(_micService.HasMicrophone, _micService.SelectedDevice, errorMessage);
+                if (hudView != null)
+                {
+                    hudView.ShowStoryOnboarding(_onboarding);
+                }
+            }
         }
 
-        private void OpenDialectHandbook()
+        public void OpenDialectHandbook()
         {
+            StopPreviewAudio();
             if (tribePool == null || tribePool.Length == 0)
             {
                 tribePool = Resources.LoadAll<TribeProfile>("Tribes");
@@ -310,6 +347,7 @@ namespace LoketNusantara.Gameplay
         public void StartNewShift(int? seed = null)
         {
             StopAllCoroutines();
+            StopPreviewAudio();
             _shiftGenerationId++;
             _isTransitioningGuest = false;
             _isEvaluating = false;
@@ -320,20 +358,24 @@ namespace LoketNusantara.Gameplay
                 tribePool = Resources.LoadAll<TribeProfile>("Tribes");
             }
 
-            if (hudView != null)
-            {
-                hudView.ResetShiftBadges();
-                hudView.ShowGameplayHud();
-            }
-
             if (_transcriber != null && !_transcriber.IsReady)
             {
                 _isShiftActive = false;
                 if (hudView != null)
                 {
+                    if (!hudView.IsMainMenuVisible)
+                    {
+                        hudView.ShowMainMenu();
+                    }
                     hudView.SetHudState(HudState.LoadingModel, "Model suara Bahasa Indonesia belum siap dimuat.");
                 }
                 return;
+            }
+
+            if (hudView != null)
+            {
+                hudView.ResetShiftBadges();
+                hudView.ShowGameplayHud();
             }
 
             _scoreCalculator = new ShiftScoreCalculator(GuestsPerShift);
@@ -353,6 +395,7 @@ namespace LoketNusantara.Gameplay
         public void CancelShiftAndReturnToMainMenu()
         {
             StopAllCoroutines();
+            StopPreviewAudio();
             _shiftGenerationId++;
             _isShiftActive = false;
             _isTransitioningGuest = false;
@@ -520,10 +563,28 @@ namespace LoketNusantara.Gameplay
                 hudView.SetHudState(HudState.Evaluating);
             }
 
-            AccentEvaluationResult result = await _evaluator.EvaluateAsync(pcm, phrase, DefaultPassThreshold);
+            AccentEvaluationResult result;
+            try
+            {
+                result = await _evaluator.EvaluateAsync(pcm, phrase, DefaultPassThreshold);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[ShiftSessionController] Evaluasi suara gagal: {ex.Message}");
+                if (_isShiftActive && capturedGeneration == _shiftGenerationId)
+                {
+                    _isEvaluating = false;
+                    if (hudView != null)
+                    {
+                        hudView.SetHudState(HudState.Ready, "Terjadi kendala saat menilai suara, silakan coba ulangi.");
+                    }
+                }
+                return;
+            }
 
             if (!_isShiftActive || capturedGeneration != _shiftGenerationId)
             {
+                _isEvaluating = false;
                 return;
             }
 
@@ -822,7 +883,7 @@ namespace LoketNusantara.Gameplay
             _isTransitioningGuest = false;
         }
 
-        private void HandleRecheckMicrophone()
+        public void HandleRecheckMicrophone()
         {
             if (_micService == null)
             {
@@ -830,6 +891,16 @@ namespace LoketNusantara.Gameplay
             }
             _micService.RefreshDevices();
             SyncSettingsToHud();
+
+            if (_onboarding.IsActive && _onboarding.CurrentStage == OnboardingStage.MicCheck)
+            {
+                _onboarding.SetMicAvailabilityStatus(_micService.HasMicrophone, _micService.SelectedDevice);
+                if (hudView != null)
+                {
+                    hudView.ShowStoryOnboarding(_onboarding);
+                }
+            }
+
             if (hudView != null && _isShiftActive)
             {
                 if (_micService.HasMicrophone)
@@ -952,7 +1023,8 @@ namespace LoketNusantara.Gameplay
 
             if (hudView != null && hudView.IsStoryOnboardingVisible && !hudView.IsSettingsVisible)
             {
-                if (_onboarding.CurrentStage != OnboardingStage.MicCheck && Input.GetKeyDown(KeyCode.Space))
+                if (_onboarding.CurrentStage != OnboardingStage.MicCheck &&
+                    ShouldTriggerStorySpaceShortcut(Input.GetKeyDown(KeyCode.Space), hudView.IsAnyOnboardingButtonSelected()))
                 {
                     HandleOnboardingNext();
                 }

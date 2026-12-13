@@ -224,6 +224,7 @@ namespace LoketNusantara.Tests.EditMode
             Assert.IsNotNull(batak);
             foreach (var p in batak.challengePhrases)
             {
+                Assert.IsFalse(p.isHumanRecorded, $"{p.phraseId} should remain [CONTOH AWAL] until Batak WAV is imported");
                 Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
                 Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
             }

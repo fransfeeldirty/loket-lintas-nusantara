@@ -1,3 +1,4 @@
+using System.Collections;
 using LoketNusantara.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -186,6 +187,22 @@ namespace LoketNusantara.Gameplay
                 _stingSource.PlayOneShot(_stampPassClip, 0.75f);
             }
             if (_bellPassClip != null)
+            {
+                if (gameObject.activeInHierarchy)
+                {
+                    StartCoroutine(PlayBellAfterDelayRoutine(0.14f));
+                }
+                else
+                {
+                    _stingSource.PlayOneShot(_bellPassClip, 0.70f);
+                }
+            }
+        }
+
+        private IEnumerator PlayBellAfterDelayRoutine(float delaySeconds)
+        {
+            yield return new WaitForSeconds(delaySeconds);
+            if (_stingSource != null && _bellPassClip != null)
             {
                 _stingSource.PlayOneShot(_bellPassClip, 0.70f);
             }

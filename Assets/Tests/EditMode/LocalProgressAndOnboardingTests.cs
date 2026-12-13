@@ -139,16 +139,109 @@ namespace LoketNusantara.Tests.EditMode
                 Assert.IsTrue(hud.IsStoryOnboardingVisible);
                 Assert.IsFalse(hud.IsMainMenuVisible);
                 Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2014"));
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2013"));
 
                 ctrl.NextCard();
-                ctrl.NextCard();
+                hud.ShowStoryOnboarding(ctrl);
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2014"));
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2013"));
+
                 ctrl.NextCard();
                 hud.ShowStoryOnboarding(ctrl);
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2014"));
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2013"));
+
+                ctrl.NextCard();
+                ctrl.SetMicAvailabilityStatus(hasMic: false, deviceName: "-");
+                hud.ShowStoryOnboarding(ctrl);
                 Assert.IsTrue(hud.IsOnboardingMicCheckUiVisible);
+                StringAssert.Contains("tidak terdeteksi", hud.StoryOnboardingMicResultText.ToLowerInvariant());
+
+                Transform skipTf = hud.transform.Find("StoryOnboardingOverlay/BtnStorySkip");
+                Transform nextTf = hud.transform.Find("StoryOnboardingOverlay/BtnStoryNext");
+                Assert.IsNotNull(skipTf);
+                Assert.IsNotNull(nextTf);
+                Assert.Less(skipTf.GetSiblingIndex(), nextTf.GetSiblingIndex(), "BtnStorySkip (left) must precede BtnStoryNext (right) for left-to-right Tab order");
+
+                bool closeFired = false;
+                hud.OnCloseDialectHandbookRequested += () => closeFired = true;
+                hud.ShowDialectHandbook(Resources.LoadAll<TribeProfile>("Tribes"), new PlayerProgressData());
+                Assert.IsTrue(hud.IsDialectHandbookVisible);
+                Assert.IsFalse(hud.IsStoryOnboardingVisible);
+
+                hud.CloseDialectHandbook();
+                Assert.IsTrue(closeFired);
+                Assert.IsFalse(hud.IsDialectHandbookVisible);
+                Assert.IsTrue(hud.IsMainMenuVisible);
             }
             finally
             {
                 Object.DestroyImmediate(canvasGo);
+            }
+        }
+
+        [Test]
+        public void ShiftSessionController_OnboardingRecheckMicSpaceGuardAndHandbookIntegration_WorksCleanly()
+        {
+            var root = new GameObject("V2SessionIntegrationRoot");
+            try
+            {
+                var canvasGo = new GameObject("Canvas", typeof(Canvas));
+                canvasGo.transform.SetParent(root.transform, false);
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                var session = root.AddComponent<ShiftSessionController>();
+                session.SetProgressDataForTesting(new PlayerProgressData { hasCompletedOnboarding = false });
+                session.BindSceneDependencies(null, null, null, hud, Resources.LoadAll<TribeProfile>("Tribes"));
+
+                var mic = new LocalFakeMic(hasMicrophone: false);
+                var transcriber = new LocalFakeTranscriber();
+                session.Initialize(transcriber, mic);
+
+                // First-run player routes through Story Onboarding instead of direct shift start
+                session.HandleStartShiftMenuAction();
+                Assert.IsTrue(hud.IsStoryOnboardingVisible);
+                Assert.IsFalse(hud.IsMainMenuVisible);
+                Assert.IsFalse(hud.IsGameplayHudVisible);
+                Assert.AreEqual(OnboardingStage.StoryCard1, session.CurrentOnboardingStage);
+
+                // Story Space fallback must not double-advance if an onboarding button already receives UI Submit
+                Assert.IsFalse(ShiftSessionController.ShouldTriggerStorySpaceShortcut(isSpaceKeyDown: true, isOnboardingUiButtonSelected: true));
+                Assert.IsTrue(ShiftSessionController.ShouldTriggerStorySpaceShortcut(isSpaceKeyDown: true, isOnboardingUiButtonSelected: false));
+
+                // Step through Card 2 -> Card 3 -> MicCheck
+                session.HandleOnboardingNext();
+                Assert.AreEqual(OnboardingStage.StoryCard2, session.CurrentOnboardingStage);
+                session.HandleOnboardingNext();
+                Assert.AreEqual(OnboardingStage.StoryCard3, session.CurrentOnboardingStage);
+                session.HandleOnboardingNext();
+                Assert.AreEqual(OnboardingStage.MicCheck, session.CurrentOnboardingStage);
+
+                // Missing mic recheck updates onboarding status feedback in UI
+                session.HandleRecheckMicrophone();
+                StringAssert.Contains("tidak terdeteksi", hud.StoryOnboardingMicResultText.ToLowerInvariant());
+
+                // Plug in mic, recheck, and toggle mic test via keyboard path
+                mic.SetMicrophoneAvailable(true);
+                session.HandleRecheckMicrophone();
+                StringAssert.Contains("terdeteksi", hud.StoryOnboardingMicResultText.ToLowerInvariant());
+
+                mic.NextPcm = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 0.75f, 140f, 190f, 155f, amplitude: 0.25f);
+                hud.TriggerOnboardingMicTestKeyboardToggle();
+                Assert.IsTrue(mic.IsRecording);
+                hud.TriggerOnboardingMicTestKeyboardToggle();
+                Assert.IsFalse(mic.IsRecording);
+                StringAssert.Contains("siap", hud.StoryOnboardingMicResultText.ToLowerInvariant());
+
+                // Finish onboarding -> starts shift
+                session.HandleOnboardingNext();
+                Assert.AreEqual(OnboardingStage.Inactive, session.CurrentOnboardingStage);
+                Assert.IsTrue(hud.IsGameplayHudVisible);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
             }
         }
 
@@ -197,6 +290,81 @@ namespace LoketNusantara.Tests.EditMode
             {
                 Object.DestroyImmediate(canvasGo);
             }
+        }
+        private sealed class LocalFakeMic : IMicrophoneService
+        {
+            private readonly List<string> _devices = new List<string>();
+            public float[] NextPcm = System.Array.Empty<float>();
+            public System.Collections.Generic.IReadOnlyList<string> AvailableDevices => _devices;
+            public string SelectedDevice { get; set; }
+            public bool HasMicrophone => _devices.Count > 0 && !string.IsNullOrEmpty(SelectedDevice);
+            public bool IsRecording { get; private set; }
+            public bool AutoVadEnabled { get; set; }
+            public event System.Action<float[]> OnAutoVadUtteranceCaptured;
+
+            public LocalFakeMic(bool hasMicrophone)
+            {
+                SetMicrophoneAvailable(hasMicrophone);
+            }
+
+            public void SetMicrophoneAvailable(bool available)
+            {
+                _devices.Clear();
+                if (available)
+                {
+                    _devices.Add("USB Mic Test");
+                    SelectedDevice = _devices[0];
+                }
+                else
+                {
+                    SelectedDevice = null;
+                }
+            }
+
+            public void RefreshDevices() { }
+
+            public bool TryBeginRecording(out string errorMessage)
+            {
+                if (!HasMicrophone)
+                {
+                    IsRecording = false;
+                    errorMessage = "Mikrofon tidak terdeteksi.";
+                    return false;
+                }
+                IsRecording = true;
+                errorMessage = string.Empty;
+                return true;
+            }
+
+            public bool TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage)
+            {
+                IsRecording = false;
+                if (!HasMicrophone)
+                {
+                    pcm = System.Array.Empty<float>();
+                    errorMessage = "Mikrofon terputus.";
+                    return false;
+                }
+                pcm = NextPcm;
+                errorMessage = string.Empty;
+                return true;
+            }
+
+            public float[] EndRecordingAndGetPcm16k()
+            {
+                TryEndRecordingAndGetPcm16k(out float[] pcm, out _);
+                return pcm;
+            }
+
+            public void FillLiveWaveformBars(float[] bars24) { }
+            public void TriggerVadForTest(float[] pcm) => OnAutoVadUtteranceCaptured?.Invoke(pcm);
+        }
+
+        private sealed class LocalFakeTranscriber : ITranscriber
+        {
+            public bool IsReady => true;
+            public System.Threading.Tasks.Task<string> TranscribeAsync(float[] pcm16kMono) =>
+                System.Threading.Tasks.Task.FromResult(string.Empty);
         }
     }
 }

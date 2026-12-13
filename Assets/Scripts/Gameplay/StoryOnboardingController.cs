@@ -112,6 +112,24 @@ namespace LoketNusantara.Gameplay
             CurrentStage = OnboardingStage.Inactive;
         }
 
+        public void SetMicAvailabilityStatus(bool hasMic, string deviceName, string errorDetail = null)
+        {
+            if (!hasMic)
+            {
+                IsMicCheckPassed = false;
+                MicCheckStatusText = string.IsNullOrWhiteSpace(errorDetail)
+                    ? "Mikrofon tidak terdeteksi. Hubungkan mikrofon PC lalu tekan Periksa Ulang Mic."
+                    : errorDetail;
+                return;
+            }
+
+            if (!IsMicCheckPassed)
+            {
+                string label = string.IsNullOrWhiteSpace(deviceName) ? "Mikrofon PC" : deviceName;
+                MicCheckStatusText = $"Mikrofon terdeteksi ({label}). Tahan [V] atau klik tombol uji suara sambil bicara sekitar 1 detik.";
+            }
+        }
+
         public bool EvaluateMicCheckSample(float[] pcm16k)
         {
             TrimResult trim = VoiceActivityTrimmer.TrimAndPad(

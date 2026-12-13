@@ -80,6 +80,7 @@ namespace LoketNusantara.Gameplay
         private Transform _handbookListContainer;
         private Button _handbookCloseButton;
         private string _dialectHandbookSummaryText = string.Empty;
+        private bool _returnToReportOnHandbookClose;
 
         private bool _currentBoundPhraseHasClip = true;
         private bool _pointerHeldOnPtt;
@@ -91,11 +92,13 @@ namespace LoketNusantara.Gameplay
 
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
+        public bool IsGameplayHudVisible => _hudPlayPanel != null && _hudPlayPanel.activeSelf;
         public bool IsStoryOnboardingVisible => _storyOnboardingPanel != null && _storyOnboardingPanel.activeSelf;
         public bool IsDialectHandbookVisible => _dialectHandbookPanel != null && _dialectHandbookPanel.activeSelf;
         public string DialectHandbookSummaryText => _dialectHandbookSummaryText;
         public bool IsOnboardingMicCheckUiVisible => _storyMicCheckGroup != null && _storyMicCheckGroup.activeSelf;
         public string StoryOnboardingBodyText => _storyBodyText != null ? _storyBodyText.text : string.Empty;
+        public string StoryOnboardingMicResultText => _storyMicResultBadgeText != null ? _storyMicResultBadgeText.text : string.Empty;
         public bool IsSettingsVisible => _settingsBackdropPanel != null && _settingsBackdropPanel.activeSelf;
         public bool IsShiftReportVisible => _reportOverlayPanel != null && _reportOverlayPanel.activeSelf;
         public bool IsExampleBadgeVisible => _exampleBadgeObj != null && _exampleBadgeObj.activeSelf;
@@ -115,11 +118,13 @@ namespace LoketNusantara.Gameplay
         public event Action OnStartShiftRequested;
         public event Action OnReplayStoryRequested;
         public event Action OnOpenDialectHandbookRequested;
+        public event Action OnCloseDialectHandbookRequested;
         public event Action<TribeProfile> OnPreviewTribeGreetingRequested;
         public event Action OnOnboardingNextRequested;
         public event Action OnOnboardingSkipRequested;
         public event Action OnOnboardingMicTestDown;
         public event Action OnOnboardingMicTestUp;
+        public event Action OnKeyboardToggleOnboardingMicTestRequested;
         public event Action OnReplayExampleRequested;
         public event Action OnPushToTalkDown;
         public event Action OnPushToTalkUp;
@@ -376,6 +381,11 @@ namespace LoketNusantara.Gameplay
                 if (_pointerHeldOnOnboardingMic)
                 {
                     _pointerHeldOnOnboardingMic = false;
+                    return;
+                }
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnKeyboardToggleOnboardingMicTestRequested?.Invoke();
                 }
             });
             _storyMicTestButtonLabel = _storyMicTestButton.GetComponentInChildren<Text>();
@@ -394,9 +404,9 @@ namespace LoketNusantara.Gameplay
 
             _storyRecheckMicButton = CreateAccessibleButton("BtnOnboardingRecheckMic", _storyMicCheckGroup.transform, "Periksa Ulang Mic", new Vector2(0.65f, 0.04f), new Vector2(0.96f, 0.40f), false, () => OnRecheckMicRequested?.Invoke());
 
+            _storySkipButton = CreateAccessibleButton("BtnStorySkip", _storyOnboardingPanel.transform, "Lewati Prolog", new Vector2(0.08f, 0.06f), new Vector2(0.46f, 0.17f), false, () => OnOnboardingSkipRequested?.Invoke());
             _storyNextButton = CreateAccessibleButton("BtnStoryNext", _storyOnboardingPanel.transform, "Lanjut [Spasi/Enter]", new Vector2(0.54f, 0.06f), new Vector2(0.92f, 0.17f), true, () => OnOnboardingNextRequested?.Invoke());
             _storyNextButtonLabel = _storyNextButton.GetComponentInChildren<Text>();
-            _storySkipButton = CreateAccessibleButton("BtnStorySkip", _storyOnboardingPanel.transform, "Lewati Prolog", new Vector2(0.08f, 0.06f), new Vector2(0.46f, 0.17f), false, () => OnOnboardingSkipRequested?.Invoke());
 
             _storyOnboardingPanel.SetActive(false);
         }
@@ -471,10 +481,16 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        public void ShowMainMenu()
+        private void HideAllPrimaryPanels()
         {
-            _mainMenuPanel.SetActive(true);
-            _hudPlayPanel.SetActive(false);
+            if (_mainMenuPanel != null)
+            {
+                _mainMenuPanel.SetActive(false);
+            }
+            if (_hudPlayPanel != null)
+            {
+                _hudPlayPanel.SetActive(false);
+            }
             if (_storyOnboardingPanel != null)
             {
                 _storyOnboardingPanel.SetActive(false);
@@ -483,8 +499,18 @@ namespace LoketNusantara.Gameplay
             {
                 _dialectHandbookPanel.SetActive(false);
             }
-            _reportOverlayPanel.SetActive(false);
+            if (_reportOverlayPanel != null)
+            {
+                _reportOverlayPanel.SetActive(false);
+            }
             SetSettingsVisible(false);
+        }
+
+        public void ShowMainMenu()
+        {
+            HideAllPrimaryPanels();
+            _returnToReportOnHandbookClose = false;
+            _mainMenuPanel.SetActive(true);
             SelectForKeyboard(_startShiftButton);
         }
 
@@ -495,10 +521,8 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
-            _mainMenuPanel.SetActive(false);
-            _hudPlayPanel.SetActive(false);
-            _reportOverlayPanel.SetActive(false);
-            SetSettingsVisible(false);
+            _returnToReportOnHandbookClose = IsShiftReportVisible;
+            HideAllPrimaryPanels();
             _dialectHandbookPanel.SetActive(true);
 
             for (int i = _handbookListContainer.childCount - 1; i >= 0; i--)
@@ -560,12 +584,41 @@ namespace LoketNusantara.Gameplay
             }
         }
 
+        public void TriggerOnboardingMicTestKeyboardToggle()
+        {
+            OnKeyboardToggleOnboardingMicTestRequested?.Invoke();
+        }
+
+        public bool IsAnyOnboardingButtonSelected()
+        {
+            if (!IsStoryOnboardingVisible || _storyOnboardingPanel == null)
+            {
+                return false;
+            }
+            EventSystem es = ResolveEventSystem();
+            GameObject selected = (es != null && es.currentSelectedGameObject != null)
+                ? es.currentSelectedGameObject
+                : CurrentFocusedObject;
+            return selected != null && selected.transform.IsChildOf(_storyOnboardingPanel.transform);
+        }
+
         public void CloseDialectHandbook()
         {
             if (_dialectHandbookPanel != null)
             {
                 _dialectHandbookPanel.SetActive(false);
             }
+            OnCloseDialectHandbookRequested?.Invoke();
+
+            if (_returnToReportOnHandbookClose && _reportOverlayPanel != null)
+            {
+                _returnToReportOnHandbookClose = false;
+                HideAllPrimaryPanels();
+                _reportOverlayPanel.SetActive(true);
+                SelectForKeyboard(_reportPlayAgainButton);
+                return;
+            }
+
             ShowMainMenu();
         }
 
@@ -592,10 +645,7 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
-            _mainMenuPanel.SetActive(false);
-            _hudPlayPanel.SetActive(false);
-            _reportOverlayPanel.SetActive(false);
-            SetSettingsVisible(false);
+            HideAllPrimaryPanels();
             _storyOnboardingPanel.SetActive(true);
 
             _storyStepLabel.text = controller.CurrentStepLabel;
@@ -608,9 +658,7 @@ namespace LoketNusantara.Gameplay
             {
                 _storyBodyText.rectTransform.anchorMin = new Vector2(0.08f, 0.46f);
                 _storyBodyText.rectTransform.anchorMax = new Vector2(0.92f, 0.67f);
-                _storyMicResultBadgeText.text = controller.IsMicCheckPassed
-                    ? "Status: Mikrofon Siap! Suara terdengar jelas."
-                    : "Status: Menunggu suara tes mikrofon...";
+                _storyMicResultBadgeText.text = $"Status: {controller.MicCheckStatusText}";
                 _storyMicResultBadgeText.color = controller.IsMicCheckPassed
                     ? LoketTheme.AccentAgedBrass
                     : LoketTheme.TextWarmIvory;
@@ -647,13 +695,7 @@ namespace LoketNusantara.Gameplay
 
         public void ShowGameplayHud()
         {
-            _mainMenuPanel.SetActive(false);
-            if (_storyOnboardingPanel != null)
-            {
-                _storyOnboardingPanel.SetActive(false);
-            }
-            _reportOverlayPanel.SetActive(false);
-            SetSettingsVisible(false);
+            HideAllPrimaryPanels();
             _hudPlayPanel.SetActive(true);
             _stampBanner.SetActive(false);
             SelectForKeyboard(_pushToTalkButton);
@@ -1024,11 +1066,7 @@ namespace LoketNusantara.Gameplay
 
         public void ShowShiftReport(ShiftReport report, IReadOnlyList<string> newRecordTribeIds = null)
         {
-            _hudPlayPanel.SetActive(false);
-            if (_dialectHandbookPanel != null)
-            {
-                _dialectHandbookPanel.SetActive(false);
-            }
+            HideAllPrimaryPanels();
             _reportOverlayPanel.SetActive(true);
             _reportTitleText.text = string.IsNullOrWhiteSpace(report.SkHeadline)
                 ? "RAPOR EVALUASI PEGAWAI LOKET"

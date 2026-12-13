@@ -124,7 +124,7 @@ namespace LoketNusantara.Core
                 if (entry.Score > rec.bestScore)
                 {
                     rec.bestScore = entry.Score;
-                    if (!newRecordTribes.Contains(entry.TribeId))
+                    if (!ContainsIgnoreCase(newRecordTribes, entry.TribeId))
                     {
                         newRecordTribes.Add(entry.TribeId);
                     }
@@ -186,6 +186,18 @@ namespace LoketNusantara.Core
             };
             data.tribeRecords.Add(created);
             return created;
+        }
+
+        private static bool ContainsIgnoreCase(List<string> list, string target)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i], target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

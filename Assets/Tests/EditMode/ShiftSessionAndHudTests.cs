@@ -135,6 +135,7 @@ namespace LoketNusantara.Tests.EditMode
             hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
 
             var session = root.AddComponent<ShiftSessionController>();
+            session.SetProgressDataForTesting(new PlayerProgressData());
             session.BindSceneDependencies(stage, npcActor, camRig, hud, Resources.LoadAll<TribeProfile>("Tribes"));
 
             var mic = new FakeMicService(hasMicrophone);
@@ -310,6 +311,8 @@ namespace LoketNusantara.Tests.EditMode
                 rig.Session.StartNewShift(seed: 3);
 
                 Assert.AreEqual(HudState.LoadingModel, rig.Hud.CurrentState);
+                Assert.IsFalse(rig.Hud.IsGameplayHudVisible);
+                Assert.IsTrue(rig.Hud.IsMainMenuVisible);
                 await Task.CompletedTask;
             }
         }
