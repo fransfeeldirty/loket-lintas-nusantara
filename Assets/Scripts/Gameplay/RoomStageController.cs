@@ -29,6 +29,9 @@ namespace LoketNusantara.Gameplay
         private Light _deskPointLight;
         private Light _doorPointLight;
         private AudioSource _stingSource;
+        private AudioClip _stampPassClip;
+        private AudioClip _bellPassClip;
+        private AudioClip _failBuzzClip;
         private Text _nameplateUiText;
         private Transform _nameplateCanvasTf;
 
@@ -164,8 +167,37 @@ namespace LoketNusantara.Gameplay
                 _stingSource.volume = 0.65f;
             }
 
+            _stampPassClip = Resources.Load<AudioClip>("SFX/Sfx_StampPass");
+            _bellPassClip = Resources.Load<AudioClip>("SFX/Sfx_BellPass");
+            _failBuzzClip = Resources.Load<AudioClip>("SFX/Sfx_FailBuzz");
+
             SetLampState(LampIndicatorState.Neutral);
             SetDoorOpen(false);
+        }
+
+        public void PlayPassPayoffSfx()
+        {
+            if (!Application.isPlaying || _stingSource == null)
+            {
+                return;
+            }
+            if (_stampPassClip != null)
+            {
+                _stingSource.PlayOneShot(_stampPassClip, 0.75f);
+            }
+            if (_bellPassClip != null)
+            {
+                _stingSource.PlayOneShot(_bellPassClip, 0.70f);
+            }
+        }
+
+        public void PlayFailBuzzSfx()
+        {
+            if (!Application.isPlaying || _stingSource == null || _failBuzzClip == null)
+            {
+                return;
+            }
+            _stingSource.PlayOneShot(_failBuzzClip, 0.65f);
         }
 
         public void ApplyTribeTheme(TribeProfile tribe)

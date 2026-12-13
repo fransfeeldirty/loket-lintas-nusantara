@@ -171,6 +171,7 @@ namespace LoketNusantara.Gameplay
 
             if (hudView != null)
             {
+                hudView.ResetShiftBadges();
                 hudView.ShowGameplayHud();
             }
 
@@ -190,6 +191,12 @@ namespace LoketNusantara.Gameplay
             _isShiftActive = true;
 
             AdvanceToNextGuest();
+        }
+
+        public static float ComputeExitDelaySeconds(AudioClip clip)
+        {
+            float clipLen = clip != null ? clip.length : 0f;
+            return Mathf.Max(1.8f, clipLen + 0.35f);
         }
 
         public void CancelShiftAndReturnToMainMenu()
@@ -386,6 +393,7 @@ namespace LoketNusantara.Gameplay
             }
 
             AttemptOutcome outcome = _scoreCalculator.RecordAttempt(
+                tribe.tribeId,
                 tribe.tribeDisplayName,
                 result.FinalScore,
                 DefaultPassThreshold);
@@ -400,6 +408,7 @@ namespace LoketNusantara.Gameplay
                 if (roomStage != null)
                 {
                     roomStage.SetLampState(LampIndicatorState.PassGreen);
+                    roomStage.PlayPassPayoffSfx();
                 }
                 if (npcActor != null)
                 {
@@ -407,12 +416,13 @@ namespace LoketNusantara.Gameplay
                 }
                 if (hudView != null)
                 {
+                    hudView.SetGuestBadgeResult(_currentGuestIndex, tribe.tribeId, result.FinalScore, passed: true);
                     hudView.SetNpcSubtitle(tribe.npcDisplayName, tribe.passSubtitle);
                 }
 
                 if (Application.isPlaying)
                 {
-                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(1.8f, capturedGeneration));
+                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(ComputeExitDelaySeconds(tribe.passPraiseClip), capturedGeneration));
                 }
                 else
                 {
@@ -424,6 +434,7 @@ namespace LoketNusantara.Gameplay
                 if (roomStage != null)
                 {
                     roomStage.SetLampState(LampIndicatorState.FailRed);
+                    roomStage.PlayFailBuzzSfx();
                 }
                 if (npcActor != null)
                 {
@@ -431,12 +442,13 @@ namespace LoketNusantara.Gameplay
                 }
                 if (hudView != null)
                 {
+                    hudView.SetGuestBadgeResult(_currentGuestIndex, tribe.tribeId, 0, passed: false);
                     hudView.SetNpcSubtitle(tribe.npcDisplayName, $"{tribe.failSubtitle} (Kesabaran habis: SP +1)");
                 }
 
                 if (Application.isPlaying)
                 {
-                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(2.0f, capturedGeneration));
+                    StartCoroutine(CompleteGuestExitAfterDelayCoroutine(ComputeExitDelaySeconds(tribe.failTeaseClip), capturedGeneration));
                 }
                 else
                 {
@@ -448,6 +460,7 @@ namespace LoketNusantara.Gameplay
                 if (roomStage != null)
                 {
                     roomStage.SetLampState(LampIndicatorState.FailRed);
+                    roomStage.PlayFailBuzzSfx();
                 }
                 if (npcActor != null)
                 {

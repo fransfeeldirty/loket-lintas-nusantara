@@ -432,6 +432,55 @@ namespace LoketNusantara.Tests.EditMode
             }
         }
 
+        [Test]
+        public void PayoffExperience_IncludesSfxClipsDetailedStampPercentagesBadgeTrackerAndClipSafeExitDelay()
+        {
+            Assert.IsNotNull(Resources.Load<AudioClip>("SFX/Sfx_StampPass"), "Missing Sfx_StampPass in Resources/SFX");
+            Assert.IsNotNull(Resources.Load<AudioClip>("SFX/Sfx_BellPass"), "Missing Sfx_BellPass in Resources/SFX");
+            Assert.IsNotNull(Resources.Load<AudioClip>("SFX/Sfx_FailBuzz"), "Missing Sfx_FailBuzz in Resources/SFX");
+
+            var clip = AudioClip.Create("praise_3_5s", 16000 * 3 + 8000, 1, 16000, false);
+            try
+            {
+                Assert.GreaterOrEqual(ShiftSessionController.ComputeExitDelaySeconds(clip), 3.85f);
+                Assert.GreaterOrEqual(ShiftSessionController.ComputeExitDelaySeconds(null), 1.8f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(clip);
+            }
+
+            var hudGo = new GameObject("PayoffHudCanvas", typeof(Canvas));
+            try
+            {
+                var hud = hudGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(hudGo.GetComponent<Canvas>());
+
+                var passRes = new AccentEvaluationResult(EvaluationStatus.Evaluated, 84, true, 0.90f, 0.80f, "ok", AccentDiagnostic.None, "Logat terdengar pas");
+                hud.ShowEvaluationStamp(passRes);
+                StringAssert.Contains("BERKAS DISAHKAN", hud.EvaluationStampText);
+                StringAssert.Contains("Kata: 90%", hud.EvaluationStampText);
+                StringAssert.Contains("Cengkok: 80%", hud.EvaluationStampText);
+
+                var failRes = new AccentEvaluationResult(EvaluationStatus.Evaluated, 48, false, 0.50f, 0.46f, "x", AccentDiagnostic.IntonationTooFlat, "Logat masih terlalu datar");
+                hud.ShowEvaluationStamp(failRes);
+                StringAssert.Contains("ULANGI LAGI", hud.EvaluationStampText);
+                StringAssert.Contains("Kata: 50%", hud.EvaluationStampText);
+                StringAssert.Contains("Cengkok: 46%", hud.EvaluationStampText);
+
+                hud.SetGuestBadgeResult(0, "Bali", 84, passed: true);
+                StringAssert.Contains("BALI", hud.GetGuestBadgeText(0));
+                StringAssert.Contains("84%", hud.GetGuestBadgeText(0));
+
+                hud.SetGuestBadgeResult(1, "Jawa", 0, passed: false);
+                StringAssert.Contains("SP", hud.GetGuestBadgeText(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(hudGo);
+            }
+        }
+
         private sealed class ConfigurableReadyTranscriber : ITranscriber
         {
             public bool ReadyState;

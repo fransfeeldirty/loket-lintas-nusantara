@@ -26,9 +26,10 @@ namespace LoketNusantara.Gameplay
         private GameObject _settingsModalPanel;
         private GameObject _reportOverlayPanel;
 
-        private Text _topProgressText;
         private Text _topPatienceText;
         private Text _topSpText;
+        private readonly Image[] _guestBadgeBgs = new Image[6];
+        private readonly Text[] _guestBadgeLabels = new Text[6];
         private Text _npcSubtitleText;
         private Text _challengeHeaderText;
         private Text _challengePhraseText;
@@ -92,6 +93,7 @@ namespace LoketNusantara.Gameplay
         public bool IsShiftReportVisible => _reportOverlayPanel != null && _reportOverlayPanel.activeSelf;
         public bool IsExampleBadgeVisible => _exampleBadgeObj != null && _exampleBadgeObj.activeSelf;
         public string ExampleBadgeText => _exampleBadgeText != null ? _exampleBadgeText.text : string.Empty;
+        public string EvaluationStampText => _stampBannerText != null ? _stampBannerText.text : string.Empty;
         public string ShiftReportRankText => _reportRankText != null ? _reportRankText.text : string.Empty;
 
         public Button PushToTalkButton => _pushToTalkButton;
@@ -189,9 +191,20 @@ namespace LoketNusantara.Gameplay
                 LoketTheme.PanelDarkTeak);
             AddBrassBorder(topBar, 2f);
 
-            _topProgressText = CreateLabel("ProgressText", topBar.transform, "Tamu: 1/6", 22, TextAnchor.MiddleLeft, LoketTheme.TextWarmIvory, new Vector2(0.02f, 0f), new Vector2(0.25f, 1f));
-            _topPatienceText = CreateLabel("PatienceText", topBar.transform, "Kesabaran Tamu: 3/3", 22, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.28f, 0f), new Vector2(0.58f, 1f));
-            _topSpText = CreateLabel("SpText", topBar.transform, "Surat Peringatan (SP): 0/3", 22, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.60f, 0f), new Vector2(0.84f, 1f));
+            GameObject badgeStrip = CreatePanel("ShiftBadgeStrip", topBar.transform, new Vector2(0.015f, 0.14f), new Vector2(0.44f, 0.86f), Vector2.zero, Vector2.zero, Color.clear);
+            for (int i = 0; i < _guestBadgeBgs.Length; i++)
+            {
+                float x0 = i / 6f;
+                float x1 = (i + 0.92f) / 6f;
+                GameObject badgeGo = CreatePanel($"Badge_{i}", badgeStrip.transform, new Vector2(x0, 0f), new Vector2(x1, 1f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+                AddBrassBorder(badgeGo, 1f);
+                _guestBadgeBgs[i] = badgeGo.GetComponent<Image>();
+                _guestBadgeLabels[i] = CreateLabel("BadgeText", badgeGo.transform, $"{i + 1}", 14, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, Vector2.zero, Vector2.one);
+                _guestBadgeLabels[i].fontStyle = FontStyle.Bold;
+            }
+
+            _topPatienceText = CreateLabel("PatienceText", topBar.transform, "Kesabaran: 3/3", 20, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.45f, 0f), new Vector2(0.64f, 1f));
+            _topSpText = CreateLabel("SpText", topBar.transform, "SP: 0/3", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.65f, 0f), new Vector2(0.84f, 1f));
 
             CreateAccessibleButton("BtnOpenSettings", topBar.transform, "Pengaturan [Esc]", new Vector2(0.85f, 0.14f), new Vector2(0.985f, 0.86f), false, () => RequestToggleSettings());
 
@@ -208,14 +221,14 @@ namespace LoketNusantara.Gameplay
             _stampBanner = CreatePanel(
                 "EvaluationStampBanner",
                 _hudPlayPanel.transform,
-                new Vector2(0.24f, 0.43f),
-                new Vector2(0.76f, 0.52f),
+                new Vector2(0.20f, 0.42f),
+                new Vector2(0.80f, 0.54f),
                 Vector2.zero,
                 Vector2.zero,
                 LoketTheme.StampPassGreen);
             _stampBannerImage = _stampBanner.GetComponent<Image>();
-            AddBrassBorder(_stampBanner, 2f);
-            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 25, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            AddBrassBorder(_stampBanner, 2.5f);
+            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 23, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             _stampBanner.SetActive(false);
 
             GameObject card = CreatePanel(
@@ -716,6 +729,69 @@ namespace LoketNusantara.Gameplay
                 : $"{speakerName}: \"{subtitle}\"";
         }
 
+        public void ResetShiftBadges()
+        {
+            for (int i = 0; i < _guestBadgeBgs.Length; i++)
+            {
+                if (_guestBadgeBgs[i] != null)
+                {
+                    _guestBadgeBgs[i].color = LoketTheme.ButtonSurfaceTeak;
+                }
+                if (_guestBadgeLabels[i] != null)
+                {
+                    _guestBadgeLabels[i].text = $"{i + 1}";
+                    _guestBadgeLabels[i].color = LoketTheme.TextWarmIvory;
+                }
+            }
+        }
+
+        public void SetGuestBadgeActive(int index)
+        {
+            if (index < 0 || index >= _guestBadgeBgs.Length)
+            {
+                return;
+            }
+            if (_guestBadgeBgs[index] != null)
+            {
+                _guestBadgeBgs[index].color = LoketTheme.AccentAgedBrass;
+            }
+            if (_guestBadgeLabels[index] != null)
+            {
+                _guestBadgeLabels[index].text = $"#{index + 1} AKTIF";
+                _guestBadgeLabels[index].color = LoketTheme.PanelSolidTeak;
+            }
+        }
+
+        public void SetGuestBadgeResult(int index, string tribeId, int score, bool passed)
+        {
+            if (index < 0 || index >= _guestBadgeBgs.Length)
+            {
+                return;
+            }
+            string code = string.IsNullOrWhiteSpace(tribeId)
+                ? $"#{index + 1}"
+                : tribeId.Substring(0, Mathf.Min(5, tribeId.Length)).ToUpperInvariant();
+
+            if (_guestBadgeBgs[index] != null)
+            {
+                _guestBadgeBgs[index].color = passed ? LoketTheme.StampPassGreen : LoketTheme.StampFailRed;
+            }
+            if (_guestBadgeLabels[index] != null)
+            {
+                _guestBadgeLabels[index].text = passed ? $"{code} {score}%" : $"{code} SP";
+                _guestBadgeLabels[index].color = LoketTheme.TextWarmIvory;
+            }
+        }
+
+        public string GetGuestBadgeText(int index)
+        {
+            if (index < 0 || index >= _guestBadgeLabels.Length || _guestBadgeLabels[index] == null)
+            {
+                return string.Empty;
+            }
+            return _guestBadgeLabels[index].text;
+        }
+
         public void BindChallenge(
             TribeProfile tribe,
             PhraseEntry phrase,
@@ -729,9 +805,8 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
-            _topProgressText.text = $"Tamu: {guestIndex}/{totalGuests}";
-            _topPatienceText.text = $"Kesabaran Tamu: {patience}/3";
-            _topSpText.text = $"Surat Peringatan (SP): {spCount}/3";
+            SetGuestBadgeActive(guestIndex - 1);
+            UpdatePatienceAndSp(patience, spCount);
 
             _challengeHeaderText.text = $"TIRUKAN LOGAT {tribe.tribeDisplayName.ToUpperInvariant()} ({tribe.regionName.ToUpperInvariant()})";
             _challengePhraseText.text = $"\"{phrase.targetPhrase}\"";
@@ -762,11 +837,11 @@ namespace LoketNusantara.Gameplay
         {
             if (_topPatienceText != null)
             {
-                _topPatienceText.text = $"Kesabaran Tamu: {patience}/3";
+                _topPatienceText.text = $"Kesabaran: {patience}/3";
             }
             if (_topSpText != null)
             {
-                _topSpText.text = $"Surat Peringatan (SP): {spCount}/3";
+                _topSpText.text = $"SP: {spCount}/3";
             }
         }
 
@@ -785,15 +860,18 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
+            int wordPct = Mathf.RoundToInt(result.TextSimilarity * 100f);
+            int prosodyPct = Mathf.RoundToInt(result.ProsodySimilarity * 100f);
+
             if (result.Passed)
             {
                 _stampBannerImage.color = LoketTheme.StampPassGreen;
-                _stampBannerText.text = $"LULUS (Kemiripan {result.FinalScore}%)";
+                _stampBannerText.text = $"BERKAS DISAHKAN (Kemiripan {result.FinalScore}%)\nKata: {wordPct}% | Cengkok: {prosodyPct}%";
             }
             else
             {
                 _stampBannerImage.color = LoketTheme.StampFailRed;
-                _stampBannerText.text = $"ULANGI LAGI (Kemiripan {result.FinalScore}%: {result.FeedbackMessageId})";
+                _stampBannerText.text = $"ULANGI LAGI (Kemiripan {result.FinalScore}%: {result.FeedbackMessageId})\nKata: {wordPct}% | Cengkok: {prosodyPct}%";
             }
         }
 
