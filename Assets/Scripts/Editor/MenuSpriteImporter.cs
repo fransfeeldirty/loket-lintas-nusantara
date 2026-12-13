@@ -9,21 +9,31 @@ namespace LoketNusantara.Editor
     {
         public const string DefaultSourceFolder = @"D:\LoketNusantara_Assets\LoketNusantara_MenuSprites";
         public const string TargetResourcesFolder = "Assets/Resources/UI/MainMenu";
+        public const string DefaultGameplaySourceFolder = @"D:\LoketNusantara_Assets\LoketNusantara_GameplaySprites";
+        public const string TargetGameplayResourcesFolder = "Assets/Resources/UI/GameplayHUD";
 
         [MenuItem("Tools/Loket Nusantara/6. Import Custom Main Menu Sprites")]
         public static void RunMenuImport()
         {
-            int count = ImportFromFolder(DefaultSourceFolder);
+            int count = ImportFromFolder(DefaultSourceFolder, TargetResourcesFolder);
             Debug.Log($"[MenuSpriteImporter] Imported {count} custom main menu sprites into {TargetResourcesFolder}");
+        }
+
+        [MenuItem("Tools/Loket Nusantara/7. Import Custom Gameplay HUD Sprites")]
+        public static void RunGameplayMenuImport()
+        {
+            int count = ImportFromFolder(DefaultGameplaySourceFolder, TargetGameplayResourcesFolder);
+            Debug.Log($"[MenuSpriteImporter] Imported {count} custom gameplay HUD sprites into {TargetGameplayResourcesFolder}");
         }
 
         public static void RunBatchImport()
         {
-            int count = ImportFromFolder(DefaultSourceFolder);
-            Debug.Log($"[MenuSpriteImporter] Batch imported {count} custom main menu sprites.");
+            int menuCount = ImportFromFolder(DefaultSourceFolder, TargetResourcesFolder);
+            int hudCount = ImportFromFolder(DefaultGameplaySourceFolder, TargetGameplayResourcesFolder);
+            Debug.Log($"[MenuSpriteImporter] Batch imported {menuCount} menu sprites and {hudCount} gameplay HUD sprites.");
         }
 
-        public static int ImportFromFolder(string sourceFolder)
+        public static int ImportFromFolder(string sourceFolder, string targetResourcesFolder = TargetResourcesFolder)
         {
             if (string.IsNullOrWhiteSpace(sourceFolder) || !Directory.Exists(sourceFolder))
             {
@@ -32,7 +42,7 @@ namespace LoketNusantara.Editor
             }
 
             string projectRoot = Path.GetDirectoryName(Application.dataPath);
-            string targetAbsDir = Path.Combine(projectRoot, TargetResourcesFolder.Replace('/', Path.DirectorySeparatorChar));
+            string targetAbsDir = Path.Combine(projectRoot, targetResourcesFolder.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(targetAbsDir);
 
             string[] pngFiles = Directory.GetFiles(sourceFolder, "*.png", SearchOption.TopDirectoryOnly);
@@ -49,7 +59,7 @@ namespace LoketNusantara.Editor
                 string dstAbsPath = Path.Combine(targetAbsDir, fileName);
                 File.Copy(srcPath, dstAbsPath, overwrite: true);
 
-                string assetPath = $"{TargetResourcesFolder}/{fileName}";
+                string assetPath = $"{targetResourcesFolder}/{fileName}";
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
 
                 var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;

@@ -662,9 +662,22 @@ namespace LoketNusantara.Gameplay
         public bool IsSelfReplayPlaying =>
             _compareRoutine != null || (_playerReplayAudioSource != null && _playerReplayAudioSource.isPlaying);
 
+        public bool CanTriggerSelfReplayAfterEvaluation(
+            bool isShiftActive,
+            bool isEvaluating,
+            bool isMicRecording,
+            bool hasCurrentGuestClip)
+        {
+            return isShiftActive && !isEvaluating && !isMicRecording && hasCurrentGuestClip;
+        }
+
         public void ReplaySelfRecording()
         {
-            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            if (!CanTriggerSelfReplayAfterEvaluation(
+                _isShiftActive,
+                _isEvaluating,
+                _micService != null && _micService.IsRecording,
+                _voiceReplayBuffer.HasCurrentGuestClip))
             {
                 return;
             }
@@ -685,7 +698,11 @@ namespace LoketNusantara.Gameplay
 
         public void CompareReferenceAndSelf()
         {
-            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            if (!CanTriggerSelfReplayAfterEvaluation(
+                _isShiftActive,
+                _isEvaluating,
+                _micService != null && _micService.IsRecording,
+                _voiceReplayBuffer.HasCurrentGuestClip))
             {
                 return;
             }
@@ -956,6 +973,7 @@ namespace LoketNusantara.Gameplay
                 {
                     hudView.SetGuestBadgeResult(_currentGuestIndex, tribe.tribeId, result.FinalScore, passed: true);
                     hudView.SetNpcSubtitle(tribe.npcDisplayName, tribe.passSubtitle);
+                    hudView.SetHudState(HudState.Ready, "Berkas disahkan! Tekan [R] / [C] untuk dengar suaramu.");
                 }
 
                 if (Application.isPlaying)
@@ -982,6 +1000,7 @@ namespace LoketNusantara.Gameplay
                 {
                     hudView.SetGuestBadgeResult(_currentGuestIndex, tribe.tribeId, 0, passed: false);
                     hudView.SetNpcSubtitle(tribe.npcDisplayName, $"{tribe.failSubtitle} (Kesabaran habis: SP +1)");
+                    hudView.SetHudState(HudState.Ready, "Tamu keluar (SP +1). Tekan [R] / [C] untuk dengar suaramu.");
                 }
 
                 if (Application.isPlaying)
@@ -1016,6 +1035,17 @@ namespace LoketNusantara.Gameplay
         {
             _isTransitioningGuest = true;
             yield return new WaitForSeconds(delaySeconds);
+
+            while (_isShiftActive && generation == _shiftGenerationId && IsSelfReplayPlaying)
+            {
+                yield return null;
+            }
+
+            if (_isShiftActive && generation == _shiftGenerationId && _playerReplayAudioSource != null && _playerReplayAudioSource.clip != null)
+            {
+                yield return new WaitForSeconds(0.45f);
+            }
+
             if (!_isShiftActive || generation != _shiftGenerationId)
             {
                 yield break;

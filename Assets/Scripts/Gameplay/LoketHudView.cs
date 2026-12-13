@@ -44,6 +44,10 @@ namespace LoketNusantara.Gameplay
         private GameObject _stampBanner;
         private Image _stampBannerImage;
         private Text _stampBannerText;
+        private Sprite _stampPassSprite;
+        private Sprite _stampFailSprite;
+        private Sprite _pttNormalSprite;
+        private Sprite _pttRecordingSprite;
 
         private Button _replayExampleButton;
         private Button _replaySelfButton;
@@ -99,6 +103,7 @@ namespace LoketNusantara.Gameplay
         private readonly Image[] _waveformBarImages = new Image[24];
 
         public bool HasCustomMainMenuSprites { get; private set; }
+        public bool HasCustomGameplayHudSprites { get; private set; }
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
         public bool IsGameplayHudVisible => _hudPlayPanel != null && _hudPlayPanel.activeSelf;
@@ -216,6 +221,14 @@ namespace LoketNusantara.Gameplay
         {
             _hudPlayPanel = CreatePanel("HudPlayLayer", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
+            Sprite topBarSprite = Resources.Load<Sprite>("UI/GameplayHUD/TopStatusStrip");
+            Sprite subStripSprite = Resources.Load<Sprite>("UI/GameplayHUD/NpcSubtitleStrip");
+            Sprite cardSprite = Resources.Load<Sprite>("UI/GameplayHUD/ChallengeDeskCard");
+            Sprite badgeSprite = Resources.Load<Sprite>("UI/GameplayHUD/ExampleHonestyBadge");
+            Sprite stampDefaultSprite = Resources.Load<Sprite>("UI/GameplayHUD/EvaluationStampBanner");
+            _stampPassSprite = Resources.Load<Sprite>("UI/GameplayHUD/EvaluationStampBanner_Pass");
+            _stampFailSprite = Resources.Load<Sprite>("UI/GameplayHUD/EvaluationStampBanner_Fail");
+
             GameObject topBar = CreatePanel(
                 "TopStatusStrip",
                 _hudPlayPanel.transform,
@@ -223,8 +236,17 @@ namespace LoketNusantara.Gameplay
                 new Vector2(0.97f, 0.98f),
                 Vector2.zero,
                 Vector2.zero,
-                LoketTheme.PanelDarkTeak);
-            AddBrassBorder(topBar, 2f);
+                topBarSprite != null ? Color.white : LoketTheme.PanelDarkTeak);
+            if (topBarSprite != null)
+            {
+                Image topImg = topBar.GetComponent<Image>();
+                topImg.sprite = topBarSprite;
+                topImg.type = Image.Type.Simple;
+            }
+            else
+            {
+                AddBrassBorder(topBar, 2f);
+            }
 
             GameObject badgeStrip = CreatePanel("ShiftBadgeStrip", topBar.transform, new Vector2(0.015f, 0.14f), new Vector2(0.44f, 0.86f), Vector2.zero, Vector2.zero, Color.clear);
             for (int i = 0; i < _guestBadgeBgs.Length; i++)
@@ -241,7 +263,7 @@ namespace LoketNusantara.Gameplay
             _topPatienceText = CreateLabel("PatienceText", topBar.transform, "Kesabaran: 3/3", 20, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.45f, 0f), new Vector2(0.64f, 1f));
             _topSpText = CreateLabel("SpText", topBar.transform, "SP: 0/3", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.65f, 0f), new Vector2(0.84f, 1f));
 
-            CreateAccessibleButton("BtnOpenSettings", topBar.transform, "Pengaturan [Esc]", new Vector2(0.85f, 0.14f), new Vector2(0.985f, 0.86f), false, () => RequestToggleSettings());
+            Button openSettingsBtn = CreateAccessibleButton("BtnOpenSettings", topBar.transform, "Pengaturan [Esc]", new Vector2(0.85f, 0.14f), new Vector2(0.985f, 0.86f), false, () => RequestToggleSettings());
 
             GameObject subPanel = CreatePanel(
                 "NpcSubtitleStrip",
@@ -250,8 +272,14 @@ namespace LoketNusantara.Gameplay
                 new Vector2(0.82f, 0.41f),
                 Vector2.zero,
                 Vector2.zero,
-                LoketTheme.PanelDarkTeak);
-            _npcSubtitleText = CreateLabel("NpcSubtitle", subPanel.transform, "", 21, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+                subStripSprite != null ? Color.white : LoketTheme.PanelDarkTeak);
+            if (subStripSprite != null)
+            {
+                Image subImg = subPanel.GetComponent<Image>();
+                subImg.sprite = subStripSprite;
+                subImg.type = Image.Type.Simple;
+            }
+            _npcSubtitleText = CreateLabel("NpcSubtitle", subPanel.transform, "", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
 
             _stampBanner = CreatePanel(
                 "EvaluationStampBanner",
@@ -260,10 +288,18 @@ namespace LoketNusantara.Gameplay
                 new Vector2(0.82f, 0.58f),
                 Vector2.zero,
                 Vector2.zero,
-                LoketTheme.StampPassGreen);
+                stampDefaultSprite != null ? Color.white : LoketTheme.StampPassGreen);
             _stampBannerImage = _stampBanner.GetComponent<Image>();
-            AddBrassBorder(_stampBanner, 2.5f);
-            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            if (stampDefaultSprite != null)
+            {
+                _stampBannerImage.sprite = stampDefaultSprite;
+                _stampBannerImage.type = Image.Type.Simple;
+            }
+            else
+            {
+                AddBrassBorder(_stampBanner, 2.5f);
+            }
+            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 19, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.16f, 0.08f), new Vector2(0.84f, 0.92f));
             _stampBanner.SetActive(false);
 
             GameObject card = CreatePanel(
@@ -273,13 +309,22 @@ namespace LoketNusantara.Gameplay
                 new Vector2(0.86f, 0.33f),
                 Vector2.zero,
                 Vector2.zero,
-                LoketTheme.PanelDarkTeak);
-            AddBrassBorder(card, 2f);
+                cardSprite != null ? Color.white : LoketTheme.PanelDarkTeak);
+            if (cardSprite != null)
+            {
+                Image cardImg = card.GetComponent<Image>();
+                cardImg.sprite = cardSprite;
+                cardImg.type = Image.Type.Simple;
+            }
+            else
+            {
+                AddBrassBorder(card, 2f);
+            }
 
-            _challengeHeaderText = CreateLabel("Header", card.transform, "TIRUKAN LOGAT DAERAH", 20, TextAnchor.MiddleLeft, LoketTheme.AccentAgedBrass, new Vector2(0.03f, 0.82f), new Vector2(0.65f, 0.96f));
-            _stateStatusText = CreateLabel("StateStatus", card.transform, "Siap menerima suara", 18, TextAnchor.MiddleRight, LoketTheme.TextWarmIvory, new Vector2(0.65f, 0.82f), new Vector2(0.97f, 0.96f));
+            _challengeHeaderText = CreateLabel("Header", card.transform, "TIRUKAN LOGAT DAERAH", 19, TextAnchor.MiddleLeft, LoketTheme.AccentAgedBrass, new Vector2(0.04f, 0.81f), new Vector2(0.64f, 0.95f));
+            _stateStatusText = CreateLabel("StateStatus", card.transform, "Siap menerima suara", 17, TextAnchor.MiddleRight, LoketTheme.TextWarmIvory, new Vector2(0.64f, 0.81f), new Vector2(0.96f, 0.95f));
 
-            _challengePhraseText = CreateLabel("TargetPhrase", card.transform, "\"...\"", 27, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.04f, 0.52f), new Vector2(0.96f, 0.80f));
+            _challengePhraseText = CreateLabel("TargetPhrase", card.transform, "\"...\"", 26, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.05f, 0.52f), new Vector2(0.95f, 0.79f));
 
             GameObject waveRow = CreatePanel("WaveformContainer", card.transform, new Vector2(0.18f, 0.40f), new Vector2(0.82f, 0.50f), Vector2.zero, Vector2.zero, Color.clear);
             for (int i = 0; i < _waveformBars.Length; i++)
@@ -316,9 +361,18 @@ namespace LoketNusantara.Gameplay
                 }
             });
 
-            _exampleBadgeObj = CreatePanel("ExampleHonestyBadge", card.transform, new Vector2(0.35f, 0.07f), new Vector2(0.51f, 0.20f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
-            AddBrassBorder(_exampleBadgeObj, 1f);
-            _exampleBadgeText = CreateLabel("BadgeLabel", _exampleBadgeObj.transform, "[CONTOH AWAL]", 16, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, Vector2.zero, Vector2.one);
+            _exampleBadgeObj = CreatePanel("ExampleHonestyBadge", card.transform, new Vector2(0.35f, 0.07f), new Vector2(0.51f, 0.20f), Vector2.zero, Vector2.zero, badgeSprite != null ? Color.white : LoketTheme.ButtonSurfaceTeak);
+            if (badgeSprite != null)
+            {
+                Image badgeImg = _exampleBadgeObj.GetComponent<Image>();
+                badgeImg.sprite = badgeSprite;
+                badgeImg.type = Image.Type.Simple;
+            }
+            else
+            {
+                AddBrassBorder(_exampleBadgeObj, 1f);
+            }
+            _exampleBadgeText = CreateLabel("BadgeLabel", _exampleBadgeObj.transform, "[CONTOH AWAL]", 15, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, Vector2.zero, Vector2.one);
 
             _pushToTalkButton = CreateAccessibleButton("BtnPushToTalk", card.transform, "Tahan [V] atau Klik Tahan untuk Bicara", new Vector2(0.53f, 0.05f), new Vector2(0.96f, 0.22f), true, () =>
             {
@@ -333,6 +387,18 @@ namespace LoketNusantara.Gameplay
                 }
             });
             _pushToTalkLabel = _pushToTalkButton.GetComponentInChildren<Text>();
+
+            Color darkInk = new Color(0.102f, 0.078f, 0.063f, 1f);
+            bool hudApplied = topBarSprite != null && subStripSprite != null && cardSprite != null && badgeSprite != null
+                && _stampPassSprite != null && _stampFailSprite != null;
+            hudApplied &= ApplyGameplayHudButtonSprites(openSettingsBtn, "BtnOpenSettings", LoketTheme.TextWarmIvory, hasDisabledSprite: false, new Vector2(0.18f, 0.08f), new Vector2(0.95f, 0.92f), 16);
+            hudApplied &= ApplyGameplayHudButtonSprites(_replaySelfButton, "BtnReplaySelf", LoketTheme.TextWarmIvory, hasDisabledSprite: true, new Vector2(0.10f, 0.08f), new Vector2(0.94f, 0.92f), 17);
+            hudApplied &= ApplyGameplayHudButtonSprites(_compareVoicesButton, "BtnCompareVoices", LoketTheme.TextWarmIvory, hasDisabledSprite: true, new Vector2(0.10f, 0.08f), new Vector2(0.94f, 0.92f), 17);
+            hudApplied &= ApplyGameplayHudButtonSprites(_replayExampleButton, "BtnReplayExample", darkInk, hasDisabledSprite: true, new Vector2(0.13f, 0.08f), new Vector2(0.94f, 0.92f), 17);
+            hudApplied &= ApplyGameplayHudButtonSprites(_pushToTalkButton, "BtnPushToTalk", darkInk, hasDisabledSprite: true, new Vector2(0.11f, 0.08f), new Vector2(0.95f, 0.92f), 18);
+            _pttNormalSprite = Resources.Load<Sprite>("UI/GameplayHUD/BtnPushToTalk_Normal");
+            _pttRecordingSprite = Resources.Load<Sprite>("UI/GameplayHUD/BtnPushToTalk_Recording");
+            HasCustomGameplayHudSprites = hudApplied && _pttNormalSprite != null && _pttRecordingSprite != null;
 
             var trigger = _pushToTalkButton.gameObject.AddComponent<EventTrigger>();
             var downEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
@@ -352,6 +418,62 @@ namespace LoketNusantara.Gameplay
             _micErrorText = CreateLabel("MicErrText", _micErrorBanner.transform, "Mikrofon tidak terdeteksi.", 21, TextAnchor.MiddleLeft, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.10f), new Vector2(0.68f, 0.90f));
             CreateAccessibleButton("BtnRecheckMicInline", _micErrorBanner.transform, "Periksa Ulang Mikrofon", new Vector2(0.70f, 0.18f), new Vector2(0.97f, 0.82f), true, () => OnRecheckMicRequested?.Invoke());
             _micErrorBanner.SetActive(false);
+        }
+
+        private static bool ApplyGameplayHudButtonSprites(
+            Button button,
+            string spritePrefix,
+            Color labelColor,
+            bool hasDisabledSprite,
+            Vector2 labelAnchorMin,
+            Vector2 labelAnchorMax,
+            int fontSize)
+        {
+            if (button == null)
+            {
+                return false;
+            }
+
+            Sprite normal = Resources.Load<Sprite>($"UI/GameplayHUD/{spritePrefix}_Normal");
+            Sprite hover = Resources.Load<Sprite>($"UI/GameplayHUD/{spritePrefix}_Hover");
+            Sprite pressed = Resources.Load<Sprite>($"UI/GameplayHUD/{spritePrefix}_Pressed");
+            Sprite disabled = hasDisabledSprite ? Resources.Load<Sprite>($"UI/GameplayHUD/{spritePrefix}_Disabled") : normal;
+            if (normal == null || hover == null || pressed == null || disabled == null)
+            {
+                return false;
+            }
+
+            Image img = button.GetComponent<Image>();
+            if (img != null)
+            {
+                img.sprite = normal;
+                img.type = Image.Type.Simple;
+                img.color = Color.white;
+            }
+
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState
+            {
+                highlightedSprite = hover,
+                pressedSprite = pressed,
+                selectedSprite = hover,
+                disabledSprite = disabled
+            };
+
+            Text label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.color = labelColor;
+                RectTransform labelRt = label.rectTransform;
+                labelRt.anchorMin = labelAnchorMin;
+                labelRt.anchorMax = labelAnchorMax;
+                label.fontSize = fontSize;
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 12;
+                label.resizeTextMaxSize = fontSize;
+            }
+
+            return true;
         }
 
         private void BuildMainMenuLayer(Transform root)
@@ -1062,22 +1184,17 @@ namespace LoketNusantara.Gameplay
                     break;
                 case HudState.Ready:
                     _stateStatusText.text = detailMessage ?? "Siap menerima suara";
-                    if (_pushToTalkLabel != null)
-                    {
-                        _pushToTalkLabel.text = "Tahan [V] atau Klik Tahan untuk Bicara";
-                    }
+                    UpdatePushToTalkVisual(isRecording: false);
                     SetControlsInteractable(pushToTalk: true, replayExample: _currentBoundPhraseHasClip);
                     break;
                 case HudState.Recording:
                     _stateStatusText.text = detailMessage ?? "Merekam suara... Lepas tombol saat selesai";
-                    if (_pushToTalkLabel != null)
-                    {
-                        _pushToTalkLabel.text = "Sedang Merekam... (Lepas untuk Menilai)";
-                    }
+                    UpdatePushToTalkVisual(isRecording: true);
                     SetControlsInteractable(pushToTalk: true, replayExample: false);
                     break;
                 case HudState.Evaluating:
                     _stateStatusText.text = detailMessage ?? "Menilai logat dan kata...";
+                    UpdatePushToTalkVisual(isRecording: false);
                     SetControlsInteractable(pushToTalk: false, replayExample: false);
                     break;
                 case HudState.MicError:
@@ -1085,12 +1202,38 @@ namespace LoketNusantara.Gameplay
                         ? "Mikrofon tidak terdeteksi. Hubungkan mikrofon lalu periksa ulang."
                         : detailMessage;
                     _stateStatusText.text = "Galat Mikrofon";
+                    UpdatePushToTalkVisual(isRecording: false);
                     if (_micErrorText != null)
                     {
                         _micErrorText.text = err;
                     }
                     SetControlsInteractable(pushToTalk: true, replayExample: _currentBoundPhraseHasClip);
                     break;
+            }
+        }
+
+        private void UpdatePushToTalkVisual(bool isRecording)
+        {
+            if (_pushToTalkLabel != null)
+            {
+                _pushToTalkLabel.text = isRecording
+                    ? "Sedang Merekam... (Lepas untuk Menilai)"
+                    : "Tahan [V] atau Klik Tahan untuk Bicara";
+                if (HasCustomGameplayHudSprites)
+                {
+                    _pushToTalkLabel.color = isRecording
+                        ? LoketTheme.TextWarmIvory
+                        : new Color(0.102f, 0.078f, 0.063f, 1f);
+                }
+            }
+
+            if (HasCustomGameplayHudSprites && _pushToTalkButton != null)
+            {
+                Image pttImg = _pushToTalkButton.GetComponent<Image>();
+                if (pttImg != null)
+                {
+                    pttImg.sprite = isRecording ? _pttRecordingSprite : _pttNormalSprite;
+                }
             }
         }
 
@@ -1263,7 +1406,7 @@ namespace LoketNusantara.Gameplay
             _stampBanner.SetActive(true);
             if (result.Status == EvaluationStatus.TooQuietOrShort)
             {
-                _stampBannerImage.color = LoketTheme.StampFailRed;
+                ApplyStampBannerVisual(isPass: false);
                 _stampBannerText.text = $"SUARA TERLALU PELAN ({result.FeedbackMessageId})";
                 return;
             }
@@ -1274,13 +1417,31 @@ namespace LoketNusantara.Gameplay
 
             if (result.Passed)
             {
-                _stampBannerImage.color = LoketTheme.StampPassGreen;
+                ApplyStampBannerVisual(isPass: true);
                 _stampBannerText.text = $"BERKAS DISAHKAN (Kemiripan {result.FinalScore}%)\nKata: {wordPct}% | Cengkok: {prosodyPct}%{roastLine}";
             }
             else
             {
-                _stampBannerImage.color = LoketTheme.StampFailRed;
+                ApplyStampBannerVisual(isPass: false);
                 _stampBannerText.text = $"ULANGI LAGI (Kemiripan {result.FinalScore}%: {result.FeedbackMessageId})\nKata: {wordPct}% | Cengkok: {prosodyPct}%{roastLine}";
+            }
+        }
+
+        private void ApplyStampBannerVisual(bool isPass)
+        {
+            if (_stampBannerImage == null)
+            {
+                return;
+            }
+            Sprite targetSprite = isPass ? _stampPassSprite : _stampFailSprite;
+            if (targetSprite != null)
+            {
+                _stampBannerImage.sprite = targetSprite;
+                _stampBannerImage.color = Color.white;
+            }
+            else
+            {
+                _stampBannerImage.color = isPass ? LoketTheme.StampPassGreen : LoketTheme.StampFailRed;
             }
         }
 

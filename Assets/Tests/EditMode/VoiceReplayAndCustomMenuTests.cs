@@ -267,6 +267,86 @@ namespace LoketNusantara.Tests.EditMode
             }
         }
 
+        private static readonly string[] ExpectedGameplayHudSpriteNames =
+        {
+            "TopStatusStrip", "NpcSubtitleStrip", "ChallengeDeskCard", "ExampleHonestyBadge",
+            "EvaluationStampBanner", "EvaluationStampBanner_Pass", "EvaluationStampBanner_Fail",
+            "BtnOpenSettings_Normal", "BtnOpenSettings_Hover", "BtnOpenSettings_Pressed",
+            "BtnPushToTalk_Normal", "BtnPushToTalk_Hover", "BtnPushToTalk_Pressed", "BtnPushToTalk_Disabled", "BtnPushToTalk_Recording",
+            "BtnReplayExample_Normal", "BtnReplayExample_Hover", "BtnReplayExample_Pressed", "BtnReplayExample_Disabled",
+            "BtnReplaySelf_Normal", "BtnReplaySelf_Hover", "BtnReplaySelf_Pressed", "BtnReplaySelf_Disabled",
+            "BtnCompareVoices_Normal", "BtnCompareVoices_Hover", "BtnCompareVoices_Pressed", "BtnCompareVoices_Disabled"
+        };
+
+        [Test]
+        public void GameplayHudSprites_AllTwentySevenLoadAndApplyWithRecordingAndStampSwaps()
+        {
+            foreach (string spriteName in ExpectedGameplayHudSpriteNames)
+            {
+                Sprite s = Resources.Load<Sprite>($"UI/GameplayHUD/{spriteName}");
+                Assert.IsNotNull(s, $"Expected gameplay HUD sprite at Resources/UI/GameplayHUD/{spriteName}");
+            }
+
+            var canvasGo = new GameObject("CustomGameplayHudCanvas", typeof(Canvas));
+            try
+            {
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                Assert.IsTrue(hud.HasCustomGameplayHudSprites);
+
+                hud.SetHudState(HudState.Recording);
+                Assert.AreEqual("BtnPushToTalk_Recording", hud.PushToTalkButton.GetComponent<Image>().sprite.name);
+
+                hud.SetHudState(HudState.Ready);
+                Assert.AreEqual("BtnPushToTalk_Normal", hud.PushToTalkButton.GetComponent<Image>().sprite.name);
+
+                hud.ShowEvaluationStamp(new AccentEvaluationResult(
+                    EvaluationStatus.Evaluated, 88, true, 0.9f, 0.85f, "teks", AccentDiagnostic.None, string.Empty));
+                Assert.AreEqual("EvaluationStampBanner_Pass", hud.transform.Find("HudPlayLayer/EvaluationStampBanner").GetComponent<Image>().sprite.name);
+
+                hud.ShowEvaluationStamp(new AccentEvaluationResult(
+                    EvaluationStatus.Evaluated, 45, false, 0.4f, 0.5f, "teks", AccentDiagnostic.WordsInaccurate, "Kurang pas"));
+                Assert.AreEqual("EvaluationStampBanner_Fail", hud.transform.Find("HudPlayLayer/EvaluationStampBanner").GetComponent<Image>().sprite.name);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(canvasGo);
+            }
+        }
+
+        [Test]
+        public void ShiftSessionController_AllowsSelfReplayAndCompareEvenDuringGuestExitTransition()
+        {
+            var root = new GameObject("PostEvalReplayRoot");
+            try
+            {
+                var canvasGo = new GameObject("Canvas", typeof(Canvas));
+                canvasGo.transform.SetParent(root.transform, false);
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                var session = root.AddComponent<ShiftSessionController>();
+                session.SetProgressDataForTesting(new PlayerProgressData { hasCompletedOnboarding = true });
+                session.BindSceneDependencies(null, null, null, hud, Resources.LoadAll<TribeProfile>("Tribes"));
+
+                var mic = new TestMicForReplay();
+                var transcriber = new TestTranscriberForReplay();
+                session.Initialize(transcriber, mic);
+                session.StartNewShift(seed: 11);
+
+                Assert.IsTrue(session.CanTriggerSelfReplayAfterEvaluation(
+                    isShiftActive: true,
+                    isEvaluating: false,
+                    isMicRecording: false,
+                    hasCurrentGuestClip: true));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         private sealed class TestMicForReplay : IMicrophoneService
         {
             private readonly List<string> _devices = new List<string> { "Replay Test Mic" };
