@@ -92,10 +92,10 @@ namespace LoketNusantara.Tests.EditMode
                 foreach (var p in t.challengePhrases)
                 {
                     Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
-                    Assert.IsFalse(p.isHumanRecorded, p.phraseId);
                     Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
                     Assert.Greater(p.bakedProsody.normalizedPitch.Length, 10, p.phraseId);
                     Assert.IsFalse(p.targetPhrase.Contains('\u2014') || p.targetPhrase.Contains('\u2013'));
+                    Assert.IsFalse(p.targetPhrase.StartsWith(" "), $"Leading space in {p.phraseId}");
                 }
             }
 
@@ -186,6 +186,49 @@ namespace LoketNusantara.Tests.EditMode
             stage.SetDoorOpen(true);
             Assert.Greater(doorRenderer.bounds.size.y, 1.90f, "Door_Loket tipped sideways when opened instead of rotating around vertical hinge!");
             stage.SetDoorOpen(false);
+        }
+
+        [Test]
+        public void HumanVoicePackImporter_ConvertsAvailableOggOpusTribesToHumanRecordedWavsAndKeepsMissingTribesValid()
+        {
+            string[] humanTribes = { "Bali", "Jawa", "Minang", "Papua", "Sunda" };
+            foreach (string id in humanTribes)
+            {
+                var t = Resources.Load<TribeProfile>($"Tribes/Tribe_{id}");
+                Assert.IsNotNull(t, $"Missing Tribe_{id}");
+                Assert.IsNotNull(t.greetingClip, $"{id} greetingClip");
+                Assert.AreEqual(16000, t.greetingClip.frequency, $"{id} greeting frequency");
+                Assert.AreEqual(1, t.greetingClip.channels, $"{id} greeting channels");
+                Assert.Greater(t.greetingClip.length, 0.4f, $"{id} greeting length");
+
+                Assert.IsNotNull(t.passPraiseClip, $"{id} passPraiseClip");
+                Assert.IsNotNull(t.failTeaseClip, $"{id} failTeaseClip");
+
+                foreach (var p in t.challengePhrases)
+                {
+                    Assert.IsTrue(p.isHumanRecorded, $"{p.phraseId} should be marked isHumanRecorded");
+                    Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
+                    Assert.AreEqual(16000, p.referenceVoiceClip.frequency, p.phraseId);
+                    Assert.AreEqual(1, p.referenceVoiceClip.channels, p.phraseId);
+                    Assert.Greater(p.referenceVoiceClip.length, 0.4f, p.phraseId);
+                    Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
+                }
+            }
+
+            var sunda = Resources.Load<TribeProfile>("Tribes/Tribe_Sunda");
+            Assert.IsFalse(sunda.challengePhrases[4].targetPhrase.StartsWith(" "), "Sunda #5 leading space not fixed");
+            var bali = Resources.Load<TribeProfile>("Tribes/Tribe_Bali");
+            StringAssert.Contains("angine", bali.challengePhrases[3].targetPhrase, "Bali #4 angine typo not fixed");
+
+            var batak = Resources.Load<TribeProfile>("Tribes/Tribe_Batak");
+            Assert.IsNotNull(batak);
+            foreach (var p in batak.challengePhrases)
+            {
+                Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
+                Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
+            }
+
+            Assert.IsTrue(HumanVoicePackImporter.HasValidWavHeader("Assets/Audio/Voices/Bali/Bali_greeting_human.wav"));
         }
     }
 }

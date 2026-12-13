@@ -417,7 +417,7 @@ namespace LoketNusantara.Editor
                         new PhraseSeed("Mangga calik heula atuh, ulah buru-buru mulih.", "mangga calik heula atu ulah buru buru mulih"),
                         new PhraseSeed("Kumaha damang kang, meni lami teu tepang di Bandung!", "kumaha damang kang meni lami teu tepang di bandung"),
                         new PhraseSeed("Hatur nuhun pisan nya kang, mugia sehat salamina.", "hatur nuhun pisan ya kang mugia sehat salamina"),
-                        new PhraseSeed(" Aduh meni tiris pisan hawa isuk-isuk di Priangan teh.", "aduh meni tiris pisan hawa isuk isuk di priangan teh"),
+                        new PhraseSeed("Aduh meni tiris pisan hawa isuk-isuk di Priangan teh.", "aduh meni tiris pisan hawa isuk isuk di priangan teh"),
                         new PhraseSeed("Hayu atuh urang ngopi heula bari ngadengekeun suling.", "hayu atu urang ngopi heula bari ngadengekeun suling")
                     }
                 },
@@ -494,7 +494,7 @@ namespace LoketNusantara.Editor
                         new PhraseSeed("Om Swastiastu bli, kenken kabare hari ini di Denpasar?", "om swastiastu beli kenken kabare hari ini di denpasar"),
                         new PhraseSeed("Mai singgah malu semeton, cicipi kopi hangat di bale bengong.", "mari singgah malu semeton cicipi kopi hangat di bale bengong"),
                         new PhraseSeed("Suksma banget nggih bli, sudah sabar membantu di loket ini.", "suksma banget ngih beli sudah sabar membantu di loket ini"),
-                        new PhraseSeed("Bagus gati angina di pinggir danau pagi-pagi begini bli.", "bagus gati angine di pinggir danau pagi pagi begini beli"),
+                        new PhraseSeed("Bagus gati angine di pinggir danau pagi-pagi begini bli.", "bagus gati angine di pinggir danau pagi pagi begini beli"),
                         new PhraseSeed("De jejeh keto semeton, santai saja pasti selesai urusane.", "de jejeh keto semeton santai saja pasti selesai urusannya"),
                         new PhraseSeed("Jalan pelan-pelan saja bli, ramai sekali orang lewat hari ini.", "jalan pelan pelan saja beli ramai sekali orang lewat hari ini")
                     }
