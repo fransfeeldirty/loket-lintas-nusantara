@@ -13,6 +13,8 @@ namespace LoketNusantara.Editor
     {
         public const string DefaultSoundFolder = @"D:\LoketNusantara_Assets\Sound";
         private const int TargetSampleRate = 16000;
+        public const string DenoiseAudioFilter =
+            "highpass=f=85,lowpass=f=7600,afftdn=nr=14:nf=-28:tn=1,agate=threshold=0.012:ratio=2.5:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=11";
 
         [MenuItem("Tools/Loket Nusantara/5. Import Real Human Voices (Sound Folder)")]
         public static void RunBatchImport()
@@ -35,8 +37,8 @@ namespace LoketNusantara.Editor
             {
                 NormalizeSeedTypos(profile);
 
-                string tribeDir = Path.Combine(sourceRoot, profile.tribeId);
-                if (!Directory.Exists(tribeDir))
+                string tribeDir = ResolveTribeSourceDir(sourceRoot, profile.tribeId);
+                if (string.IsNullOrEmpty(tribeDir))
                 {
                     Debug.Log($"[HumanVoicePackImporter] Folder not found for '{profile.tribeId}', keeping starter audio.");
                     EditorUtility.SetDirty(profile);
@@ -153,6 +155,31 @@ namespace LoketNusantara.Editor
             return clip != null;
         }
 
+        public static string ResolveTribeSourceDir(string sourceRoot, string tribeId)
+        {
+            if (string.IsNullOrWhiteSpace(sourceRoot) || string.IsNullOrWhiteSpace(tribeId))
+            {
+                return null;
+            }
+
+            string direct = Path.Combine(sourceRoot, tribeId);
+            if (Directory.Exists(direct))
+            {
+                return direct;
+            }
+
+            if (string.Equals(tribeId, "Batak", StringComparison.OrdinalIgnoreCase))
+            {
+                string medanAlias = Path.Combine(sourceRoot, "Medan");
+                if (Directory.Exists(medanAlias))
+                {
+                    return medanAlias;
+                }
+            }
+
+            return null;
+        }
+
         private static string FindSourceAudioFile(string tribeDir, int teksNumber)
         {
             string[] candidates =
@@ -178,10 +205,10 @@ namespace LoketNusantara.Editor
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpegExe,
-                Arguments = $"-y -hide_banner -loglevel error -i \"{inputPath}\" -ac 1 -ar {TargetSampleRate} -sample_fmt s16 \"{outputWavPath}\"",
+                Arguments = $"-y -hide_banner -loglevel error -i \"{inputPath}\" -af \"{DenoiseAudioFilter}\" -ac 1 -ar {TargetSampleRate} -sample_fmt s16 \"{outputWavPath}\"",
                 UseShellExecute = false,
                 RedirectStandardError = true,
-                RedirectStandardOutput = true,
+                RedirectStandardOutput = false,
                 CreateNoWindow = true
             };
 
@@ -192,7 +219,11 @@ namespace LoketNusantara.Editor
                     throw new InvalidOperationException("Failed to start ffmpeg process.");
                 }
                 string stderr = proc.StandardError.ReadToEnd();
-                proc.WaitForExit(30000);
+                if (!proc.WaitForExit(30000))
+                {
+                    try { proc.Kill(); } catch { }
+                    throw new TimeoutException($"ffmpeg timed out on '{inputPath}'.");
+                }
                 if (proc.ExitCode != 0)
                 {
                     throw new InvalidOperationException($"ffmpeg exited with {proc.ExitCode} on '{inputPath}': {stderr}");

@@ -278,8 +278,23 @@ namespace LoketNusantara.Tests.EditMode
                 hud.ShowDialectHandbook(tribes, progress);
                 Assert.IsTrue(hud.IsDialectHandbookVisible);
                 StringAssert.Contains("Suara Asli", hud.DialectHandbookSummaryText);
-                StringAssert.Contains("[CONTOH AWAL]", hud.DialectHandbookSummaryText);
                 StringAssert.Contains("91%", hud.DialectHandbookSummaryText);
+
+                var syntheticSample = ScriptableObject.CreateInstance<TribeProfile>();
+                try
+                {
+                    syntheticSample.tribeId = "Demo";
+                    syntheticSample.tribeDisplayName = "Demo";
+                    syntheticSample.regionName = "Nusantara";
+                    syntheticSample.npcDisplayName = "Tamu Demo";
+                    syntheticSample.challengePhrases = new List<PhraseEntry> { new PhraseEntry { isHumanRecorded = false } };
+                    hud.ShowDialectHandbook(new[] { syntheticSample }, progress);
+                    StringAssert.Contains("[CONTOH AWAL]", hud.DialectHandbookSummaryText);
+                }
+                finally
+                {
+                    Object.DestroyImmediate(syntheticSample);
+                }
 
                 TribeProfile previewed = null;
                 hud.OnPreviewTribeGreetingRequested += t => previewed = t;

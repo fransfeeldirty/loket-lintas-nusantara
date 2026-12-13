@@ -189,9 +189,9 @@ namespace LoketNusantara.Tests.EditMode
         }
 
         [Test]
-        public void HumanVoicePackImporter_ConvertsAvailableOggOpusTribesToHumanRecordedWavsAndKeepsMissingTribesValid()
+        public void HumanVoicePackImporter_ConvertsAllSixDenoisedHumanTribesToWavsAndRebakesProsody()
         {
-            string[] humanTribes = { "Bali", "Jawa", "Minang", "Papua", "Sunda" };
+            string[] humanTribes = { "Bali", "Batak", "Jawa", "Minang", "Papua", "Sunda" };
             foreach (string id in humanTribes)
             {
                 var t = Resources.Load<TribeProfile>($"Tribes/Tribe_{id}");
@@ -220,16 +220,8 @@ namespace LoketNusantara.Tests.EditMode
             var bali = Resources.Load<TribeProfile>("Tribes/Tribe_Bali");
             StringAssert.Contains("angine", bali.challengePhrases[3].targetPhrase, "Bali #4 angine typo not fixed");
 
-            var batak = Resources.Load<TribeProfile>("Tribes/Tribe_Batak");
-            Assert.IsNotNull(batak);
-            foreach (var p in batak.challengePhrases)
-            {
-                Assert.IsFalse(p.isHumanRecorded, $"{p.phraseId} should remain [CONTOH AWAL] until Batak WAV is imported");
-                Assert.IsNotNull(p.referenceVoiceClip, p.phraseId);
-                Assert.IsTrue(p.bakedProsody.IsValid, p.phraseId);
-            }
-
             Assert.IsTrue(HumanVoicePackImporter.HasValidWavHeader("Assets/Audio/Voices/Bali/Bali_greeting_human.wav"));
+            Assert.IsTrue(HumanVoicePackImporter.HasValidWavHeader("Assets/Audio/Voices/Batak/Batak_greeting_human.wav"));
         }
     }
 }
