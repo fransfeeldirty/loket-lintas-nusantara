@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.IO;
 using LoketNusantara.Core;
+using LoketNusantara.Gameplay;
+using LoketNusantara.Voice;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace LoketNusantara.Tests.EditMode
 {
@@ -83,6 +86,70 @@ namespace LoketNusantara.Tests.EditMode
             Assert.IsNotNull(corrupted);
             Assert.IsFalse(corrupted.hasCompletedOnboarding);
             Assert.AreEqual(0, corrupted.tribeRecords.Count);
+        }
+
+        [Test]
+        public void StoryOnboardingController_ProgressesThroughThreeCardsToMicCheckAndEvaluatesSpeechOrSkip()
+        {
+            var ctrl = new StoryOnboardingController();
+            Assert.AreEqual(OnboardingStage.Inactive, ctrl.CurrentStage);
+
+            ctrl.BeginOnboarding();
+            Assert.AreEqual(OnboardingStage.StoryCard1, ctrl.CurrentStage);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(ctrl.CurrentTitle));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(ctrl.CurrentBody));
+
+            ctrl.NextCard();
+            Assert.AreEqual(OnboardingStage.StoryCard2, ctrl.CurrentStage);
+
+            ctrl.NextCard();
+            Assert.AreEqual(OnboardingStage.StoryCard3, ctrl.CurrentStage);
+
+            ctrl.NextCard();
+            Assert.AreEqual(OnboardingStage.MicCheck, ctrl.CurrentStage);
+            Assert.IsFalse(ctrl.IsMicCheckPassed);
+
+            // Silence rejected
+            Assert.IsFalse(ctrl.EvaluateMicCheckSample(new float[16000]));
+            Assert.IsFalse(ctrl.IsMicCheckPassed);
+
+            // Clear speech >= 0.35s passes mic check
+            float[] voiceSample = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 0.75f, 140f, 190f, 155f, amplitude: 0.25f);
+            Assert.IsTrue(ctrl.EvaluateMicCheckSample(voiceSample));
+            Assert.IsTrue(ctrl.IsMicCheckPassed);
+
+            ctrl.SkipOnboarding();
+            Assert.AreEqual(OnboardingStage.Inactive, ctrl.CurrentStage);
+        }
+
+        [Test]
+        public void LoketHudView_StoryOverlayRendersCardsMicCheckAndReplayButtonWithoutEmDashes()
+        {
+            var canvasGo = new GameObject("OnboardingHudCanvas", typeof(Canvas));
+            try
+            {
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                Assert.IsNotNull(hud.MainMenuReplayStoryButton);
+
+                var ctrl = new StoryOnboardingController();
+                ctrl.BeginOnboarding();
+                hud.ShowStoryOnboarding(ctrl);
+                Assert.IsTrue(hud.IsStoryOnboardingVisible);
+                Assert.IsFalse(hud.IsMainMenuVisible);
+                Assert.IsFalse(hud.StoryOnboardingBodyText.Contains("\u2014"));
+
+                ctrl.NextCard();
+                ctrl.NextCard();
+                ctrl.NextCard();
+                hud.ShowStoryOnboarding(ctrl);
+                Assert.IsTrue(hud.IsOnboardingMicCheckUiVisible);
+            }
+            finally
+            {
+                Object.DestroyImmediate(canvasGo);
+            }
         }
     }
 }

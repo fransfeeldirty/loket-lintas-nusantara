@@ -21,6 +21,7 @@ namespace LoketNusantara.Gameplay
     {
         private GameObject _mainMenuPanel;
         private GameObject _hudPlayPanel;
+        private GameObject _storyOnboardingPanel;
         private GameObject _settingsBackdropPanel;
         private GameObject _settingsModalPanel;
         private GameObject _reportOverlayPanel;
@@ -48,7 +49,22 @@ namespace LoketNusantara.Gameplay
         private Text _mainMenuMicStatusText;
         private RectTransform _mainMenuMicMeterFill;
         private Button _mainMenuRecheckMicButton;
+        private Button _mainMenuReplayStoryButton;
         private Button _startShiftButton;
+
+        private Text _storyStepLabel;
+        private Text _storyTitleText;
+        private Text _storyBodyText;
+        private GameObject _storyMicCheckGroup;
+        private RectTransform _storyMicMeterFill;
+        private Text _storyMicResultBadgeText;
+        private Button _storyNextButton;
+        private Text _storyNextButtonLabel;
+        private Button _storyMicTestButton;
+        private Text _storyMicTestButtonLabel;
+        private Button _storySkipButton;
+        private Button _storyRecheckMicButton;
+        private bool _pointerHeldOnOnboardingMic;
         private Text _settingsMicDeviceText;
         private Text _autoVadToggleLabel;
         private Text _reducedMotionToggleLabel;
@@ -69,6 +85,9 @@ namespace LoketNusantara.Gameplay
 
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
+        public bool IsStoryOnboardingVisible => _storyOnboardingPanel != null && _storyOnboardingPanel.activeSelf;
+        public bool IsOnboardingMicCheckUiVisible => _storyMicCheckGroup != null && _storyMicCheckGroup.activeSelf;
+        public string StoryOnboardingBodyText => _storyBodyText != null ? _storyBodyText.text : string.Empty;
         public bool IsSettingsVisible => _settingsBackdropPanel != null && _settingsBackdropPanel.activeSelf;
         public bool IsShiftReportVisible => _reportOverlayPanel != null && _reportOverlayPanel.activeSelf;
         public bool IsExampleBadgeVisible => _exampleBadgeObj != null && _exampleBadgeObj.activeSelf;
@@ -77,11 +96,17 @@ namespace LoketNusantara.Gameplay
 
         public Button PushToTalkButton => _pushToTalkButton;
         public Button ReplayExampleButton => _replayExampleButton;
+        public Button MainMenuReplayStoryButton => _mainMenuReplayStoryButton;
         public Transform SettingsModalTransform => _settingsModalPanel != null ? _settingsModalPanel.transform : null;
         public bool IsMainMenuRecheckMicVisible => _mainMenuRecheckMicButton != null && _mainMenuRecheckMicButton.gameObject.activeSelf;
         public RectTransform MainMenuMicMeterBar => _mainMenuMicMeterFill;
 
         public event Action OnStartShiftRequested;
+        public event Action OnReplayStoryRequested;
+        public event Action OnOnboardingNextRequested;
+        public event Action OnOnboardingSkipRequested;
+        public event Action OnOnboardingMicTestDown;
+        public event Action OnOnboardingMicTestUp;
         public event Action OnReplayExampleRequested;
         public event Action OnPushToTalkDown;
         public event Action OnPushToTalkUp;
@@ -143,6 +168,7 @@ namespace LoketNusantara.Gameplay
 
             BuildHudPlayLayer(rootCanvas.transform);
             BuildMainMenuLayer(rootCanvas.transform);
+            BuildStoryOnboardingLayer(rootCanvas.transform);
             BuildReportLayer(rootCanvas.transform);
             BuildSettingsModalLayer(rootCanvas.transform);
 
@@ -280,9 +306,58 @@ namespace LoketNusantara.Gameplay
 
             _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.42f), new Vector2(0.72f, 0.50f), false, () => OnRecheckMicRequested?.Invoke());
 
-            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.29f), new Vector2(0.76f, 0.40f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.17f), new Vector2(0.76f, 0.27f), false, () => RequestToggleSettings());
-            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.05f), new Vector2(0.76f, 0.15f), false, () => OnQuitRequested?.Invoke());
+            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.30f), new Vector2(0.76f, 0.40f), true, () => OnStartShiftRequested?.Invoke());
+            _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita & Tes Mic", new Vector2(0.24f, 0.20f), new Vector2(0.76f, 0.28f), false, () => OnReplayStoryRequested?.Invoke());
+            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.11f), new Vector2(0.76f, 0.18f), false, () => RequestToggleSettings());
+            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.02f), new Vector2(0.76f, 0.09f), false, () => OnQuitRequested?.Invoke());
+        }
+
+        private void BuildStoryOnboardingLayer(Transform root)
+        {
+            _storyOnboardingPanel = CreatePanel("StoryOnboardingOverlay", root, new Vector2(0.16f, 0.14f), new Vector2(0.84f, 0.86f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
+            AddBrassBorder(_storyOnboardingPanel, 3f);
+
+            _storyStepLabel = CreateLabel("StoryStep", _storyOnboardingPanel.transform, "SURAT TUGAS HARI PERTAMA (1/3)", 20, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.06f, 0.84f), new Vector2(0.94f, 0.94f));
+            _storyTitleText = CreateLabel("StoryTitle", _storyOnboardingPanel.transform, "", 32, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.68f), new Vector2(0.94f, 0.83f));
+            _storyBodyText = CreateLabel("StoryBody", _storyOnboardingPanel.transform, "", 24, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.36f), new Vector2(0.92f, 0.66f));
+
+            _storyMicCheckGroup = CreatePanel("StoryMicCheckGroup", _storyOnboardingPanel.transform, new Vector2(0.12f, 0.20f), new Vector2(0.88f, 0.44f), Vector2.zero, Vector2.zero, Color.clear);
+
+            GameObject meterTrack = CreatePanel("OnboardingMicMeterTrack", _storyMicCheckGroup.transform, new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.90f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+            AddBrassBorder(meterTrack, 1.5f);
+            GameObject meterFill = CreatePanel("OnboardingMicMeterFill", meterTrack.transform, Vector2.zero, new Vector2(0.05f, 1f), Vector2.zero, Vector2.zero, LoketTheme.AccentAgedBrass);
+            _storyMicMeterFill = meterFill.GetComponent<RectTransform>();
+
+            _storyMicResultBadgeText = CreateLabel("MicCheckResultBadge", _storyMicCheckGroup.transform, "Status: Belum diuji", 20, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.04f, 0.46f), new Vector2(0.96f, 0.68f));
+
+            _storyMicTestButton = CreateAccessibleButton("BtnOnboardingMicTest", _storyMicCheckGroup.transform, "Tahan [V] atau Klik Tahan untuk Uji Suara", new Vector2(0.04f, 0.04f), new Vector2(0.62f, 0.40f), true, () =>
+            {
+                if (_pointerHeldOnOnboardingMic)
+                {
+                    _pointerHeldOnOnboardingMic = false;
+                }
+            });
+            _storyMicTestButtonLabel = _storyMicTestButton.GetComponentInChildren<Text>();
+
+            var trigger = _storyMicTestButton.gameObject.AddComponent<EventTrigger>();
+            var downEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+            downEntry.callback.AddListener(_ =>
+            {
+                _pointerHeldOnOnboardingMic = true;
+                OnOnboardingMicTestDown?.Invoke();
+            });
+            trigger.triggers.Add(downEntry);
+            var upEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+            upEntry.callback.AddListener(_ => OnOnboardingMicTestUp?.Invoke());
+            trigger.triggers.Add(upEntry);
+
+            _storyRecheckMicButton = CreateAccessibleButton("BtnOnboardingRecheckMic", _storyMicCheckGroup.transform, "Periksa Ulang Mic", new Vector2(0.65f, 0.04f), new Vector2(0.96f, 0.40f), false, () => OnRecheckMicRequested?.Invoke());
+
+            _storyNextButton = CreateAccessibleButton("BtnStoryNext", _storyOnboardingPanel.transform, "Lanjut [Spasi/Enter]", new Vector2(0.54f, 0.06f), new Vector2(0.92f, 0.17f), true, () => OnOnboardingNextRequested?.Invoke());
+            _storyNextButtonLabel = _storyNextButton.GetComponentInChildren<Text>();
+            _storySkipButton = CreateAccessibleButton("BtnStorySkip", _storyOnboardingPanel.transform, "Lewati Prolog", new Vector2(0.08f, 0.06f), new Vector2(0.46f, 0.17f), false, () => OnOnboardingSkipRequested?.Invoke());
+
+            _storyOnboardingPanel.SetActive(false);
         }
 
         private void BuildReportLayer(Transform root)
@@ -358,14 +433,82 @@ namespace LoketNusantara.Gameplay
         {
             _mainMenuPanel.SetActive(true);
             _hudPlayPanel.SetActive(false);
+            if (_storyOnboardingPanel != null)
+            {
+                _storyOnboardingPanel.SetActive(false);
+            }
             _reportOverlayPanel.SetActive(false);
             SetSettingsVisible(false);
             SelectForKeyboard(_startShiftButton);
         }
 
+        public void ShowStoryOnboarding(StoryOnboardingController controller)
+        {
+            if (controller == null || _storyOnboardingPanel == null)
+            {
+                return;
+            }
+
+            _mainMenuPanel.SetActive(false);
+            _hudPlayPanel.SetActive(false);
+            _reportOverlayPanel.SetActive(false);
+            SetSettingsVisible(false);
+            _storyOnboardingPanel.SetActive(true);
+
+            _storyStepLabel.text = controller.CurrentStepLabel;
+            _storyTitleText.text = controller.CurrentTitle;
+            _storyBodyText.text = controller.CurrentBody;
+
+            bool isMicStep = controller.CurrentStage == OnboardingStage.MicCheck;
+            _storyMicCheckGroup.SetActive(isMicStep);
+            if (isMicStep)
+            {
+                _storyBodyText.rectTransform.anchorMin = new Vector2(0.08f, 0.46f);
+                _storyBodyText.rectTransform.anchorMax = new Vector2(0.92f, 0.67f);
+                _storyMicResultBadgeText.text = controller.IsMicCheckPassed
+                    ? "Status: Mikrofon Siap! Suara terdengar jelas."
+                    : "Status: Menunggu suara tes mikrofon...";
+                _storyMicResultBadgeText.color = controller.IsMicCheckPassed
+                    ? LoketTheme.AccentAgedBrass
+                    : LoketTheme.TextWarmIvory;
+                _storyNextButtonLabel.text = "Buka Loket 01 Sekarang";
+                _storyNextButton.interactable = controller.IsMicCheckPassed;
+                _storySkipButton.GetComponentInChildren<Text>().text = "Lewati Uji Mikrofon";
+                SelectForKeyboard(controller.IsMicCheckPassed ? _storyNextButton : _storyMicTestButton);
+            }
+            else
+            {
+                _storyBodyText.rectTransform.anchorMin = new Vector2(0.08f, 0.34f);
+                _storyBodyText.rectTransform.anchorMax = new Vector2(0.92f, 0.66f);
+                _storyNextButtonLabel.text = "Lanjut [Spasi/Enter]";
+                _storyNextButton.interactable = true;
+                _storySkipButton.GetComponentInChildren<Text>().text = "Lewati Prolog";
+                SelectForKeyboard(_storyNextButton);
+            }
+        }
+
+        public void UpdateOnboardingMicMeter(float normalizedLevel, bool isRecordingNow)
+        {
+            if (_storyMicMeterFill != null)
+            {
+                float w = Mathf.Clamp(normalizedLevel, 0.04f, 1.0f);
+                _storyMicMeterFill.anchorMax = new Vector2(w, 1f);
+            }
+            if (_storyMicTestButtonLabel != null)
+            {
+                _storyMicTestButtonLabel.text = isRecordingNow
+                    ? "Sedang Mendengarkan... (Lepas untuk Cek)"
+                    : "Tahan [V] atau Klik Tahan untuk Uji Suara";
+            }
+        }
+
         public void ShowGameplayHud()
         {
             _mainMenuPanel.SetActive(false);
+            if (_storyOnboardingPanel != null)
+            {
+                _storyOnboardingPanel.SetActive(false);
+            }
             _reportOverlayPanel.SetActive(false);
             SetSettingsVisible(false);
             _hudPlayPanel.SetActive(true);
@@ -460,6 +603,10 @@ namespace LoketNusantara.Gameplay
             if (IsSettingsVisible)
             {
                 return _settingsModalPanel.transform;
+            }
+            if (IsStoryOnboardingVisible)
+            {
+                return _storyOnboardingPanel.transform;
             }
             if (IsShiftReportVisible)
             {
