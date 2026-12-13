@@ -19,6 +19,22 @@ namespace LoketNusantara.Core
         C
     }
 
+    public readonly struct GuestShiftEntry
+    {
+        public string TribeId { get; }
+        public string TribeDisplayName { get; }
+        public int Score { get; }
+        public bool Passed { get; }
+
+        public GuestShiftEntry(string tribeId, string tribeDisplayName, int score, bool passed)
+        {
+            TribeId = tribeId ?? string.Empty;
+            TribeDisplayName = tribeDisplayName ?? string.Empty;
+            Score = score;
+            Passed = passed;
+        }
+    }
+
     public readonly struct ShiftReport
     {
         public float AverageScore { get; }
@@ -26,8 +42,11 @@ namespace LoketNusantara.Core
         public bool IsFired { get; }
         public ShiftRank Rank { get; }
         public string RankTitle { get; }
+        public string SkHeadline { get; }
+        public string EpilogueNarrative { get; }
         public string BestTribeName { get; }
         public string StiffestTribeName { get; }
+        public IReadOnlyList<GuestShiftEntry> GuestEntries { get; }
 
         public ShiftReport(
             float averageScore,
@@ -35,16 +54,22 @@ namespace LoketNusantara.Core
             bool isFired,
             ShiftRank rank,
             string rankTitle,
+            string skHeadline,
+            string epilogueNarrative,
             string bestTribeName,
-            string stiffestTribeName)
+            string stiffestTribeName,
+            IReadOnlyList<GuestShiftEntry> guestEntries)
         {
             AverageScore = averageScore;
             SpCount = spCount;
             IsFired = isFired;
             Rank = rank;
             RankTitle = rankTitle;
+            SkHeadline = skHeadline;
+            EpilogueNarrative = epilogueNarrative;
             BestTribeName = bestTribeName;
             StiffestTribeName = stiffestTribeName;
+            GuestEntries = guestEntries ?? Array.Empty<GuestShiftEntry>();
         }
     }
 
@@ -54,7 +79,7 @@ namespace LoketNusantara.Core
         public const int MaxSpBeforeFired = 3;
 
         private readonly int _guestsPerShift;
-        private readonly List<(string TribeName, int Score)> _guestResults = new List<(string, int)>();
+        private readonly List<GuestShiftEntry> _guestResults = new List<GuestShiftEntry>();
 
         public int CurrentGuestPatience { get; private set; } = MaxPatiencePerGuest;
         public int SpCount { get; private set; }
@@ -73,17 +98,23 @@ namespace LoketNusantara.Core
 
         public AttemptOutcome RecordAttempt(string tribeDisplayName, int score, int passThreshold = 65)
         {
+            return RecordAttempt(tribeDisplayName, tribeDisplayName, score, passThreshold);
+        }
+
+        public AttemptOutcome RecordAttempt(string tribeId, string tribeDisplayName, int score, int passThreshold = 65)
+        {
             if (IsShiftOver)
             {
                 throw new InvalidOperationException("Cannot record attempt after shift has ended.");
             }
 
-            string name = string.IsNullOrWhiteSpace(tribeDisplayName) ? "Suku" : tribeDisplayName;
+            string displayName = string.IsNullOrWhiteSpace(tribeDisplayName) ? "Suku" : tribeDisplayName;
+            string safeId = string.IsNullOrWhiteSpace(tribeId) ? displayName : tribeId;
             int clamped = Mathf.Clamp(score, 0, 100);
 
             if (clamped >= passThreshold)
             {
-                _guestResults.Add((name, clamped));
+                _guestResults.Add(new GuestShiftEntry(safeId, displayName, clamped, passed: true));
                 CurrentGuestPatience = MaxPatiencePerGuest;
                 return AttemptOutcome.GuestPassed;
             }
@@ -92,7 +123,7 @@ namespace LoketNusantara.Core
             if (CurrentGuestPatience <= 0)
             {
                 SpCount++;
-                _guestResults.Add((name, 0));
+                _guestResults.Add(new GuestShiftEntry(safeId, displayName, 0, passed: false));
                 CurrentGuestPatience = MaxPatiencePerGuest;
                 return AttemptOutcome.GuestWalkedOutSpIssued;
             }
@@ -104,28 +135,38 @@ namespace LoketNusantara.Core
         {
             if (_guestResults.Count == 0)
             {
-                return new ShiftReport(0f, SpCount, IsFired, ShiftRank.C, GetRankTitle(ShiftRank.C), "-", "-");
+                return new ShiftReport(
+                    0f,
+                    SpCount,
+                    IsFired,
+                    ShiftRank.C,
+                    GetRankTitle(ShiftRank.C),
+                    GetSkHeadline(ShiftRank.C, IsFired),
+                    GetEpilogueNarrative(ShiftRank.C, IsFired),
+                    "-",
+                    "-",
+                    Array.Empty<GuestShiftEntry>());
             }
 
             float sum = 0f;
-            string bestTribe = _guestResults[0].TribeName;
+            string bestTribe = _guestResults[0].TribeDisplayName;
             int bestScore = _guestResults[0].Score;
-            string stiffestTribe = _guestResults[0].TribeName;
+            string stiffestTribe = _guestResults[0].TribeDisplayName;
             int stiffestScore = _guestResults[0].Score;
 
             for (int i = 0; i < _guestResults.Count; i++)
             {
-                var entry = _guestResults[i];
+                GuestShiftEntry entry = _guestResults[i];
                 sum += entry.Score;
                 if (entry.Score > bestScore)
                 {
                     bestScore = entry.Score;
-                    bestTribe = entry.TribeName;
+                    bestTribe = entry.TribeDisplayName;
                 }
                 if (entry.Score < stiffestScore)
                 {
                     stiffestScore = entry.Score;
-                    stiffestTribe = entry.TribeName;
+                    stiffestTribe = entry.TribeDisplayName;
                 }
             }
 
@@ -133,7 +174,17 @@ namespace LoketNusantara.Core
             float avg = sum / Mathf.Max(1, divisor);
             ShiftRank rank = EvaluateRank(avg, SpCount);
 
-            return new ShiftReport(avg, SpCount, IsFired, rank, GetRankTitle(rank), bestTribe, stiffestTribe);
+            return new ShiftReport(
+                avg,
+                SpCount,
+                IsFired,
+                rank,
+                GetRankTitle(rank),
+                GetSkHeadline(rank, IsFired),
+                GetEpilogueNarrative(rank, IsFired),
+                bestTribe,
+                stiffestTribe,
+                _guestResults.AsReadOnly());
         }
 
         public static ShiftRank EvaluateRank(float averageScore, int spCount)
@@ -165,6 +216,46 @@ namespace LoketNusantara.Core
                     return "Petugas Loket Lulus Percobaan (Pangkat B)";
                 default:
                     return "Perantau Magang Tersesat (Pangkat C)";
+            }
+        }
+
+        public static string GetSkHeadline(ShiftRank rank, bool isFired)
+        {
+            if (isFired)
+            {
+                return "SURAT PEMECATAN RESMI (SP 3)";
+            }
+
+            switch (rank)
+            {
+                case ShiftRank.S:
+                    return "SK PENGANGKATAN KHUSUS: DUTA LIDAH NUSANTARA";
+                case ShiftRank.A:
+                    return "SK PENGANGKATAN: PEGAWAI TELADAN LINTAS DAERAH";
+                case ShiftRank.B:
+                    return "SK KELULUSAN PERCOBAAN: PEGAWAI TETAP LOKET 01";
+                default:
+                    return "SK LULUS BERSYARAT: PERANTAU MAGANG";
+            }
+        }
+
+        public static string GetEpilogueNarrative(ShiftRank rank, bool isFired)
+        {
+            if (isFired)
+            {
+                return "Pak Kepala Balai menggeleng pelan: tiga tamu pulang sambil garuk kepala mendengar logatmu. Silakan berlatih dulu di Buku Panduan Logat sebelum melamar lagi!";
+            }
+
+            switch (rank)
+            {
+                case ShiftRank.S:
+                    return "Pak Kepala Balai berdiri bertepuk tangan: warga dari Sabang sampai Merauke mengira kamu tetangga sekampung mereka. Meja Loket 01 resmi jadi milikmu!";
+                case ShiftRank.A:
+                    return "Pak Kepala Balai tersenyum bangga: cengkokmu luwes dan hampir semua tamu pulang dengan wajah sumringah.";
+                case ShiftRank.B:
+                    return "Pak Kepala Balai menandatangani berkasmu: beberapa aksen masih sedikit kaku, tapi kamu resmi lolos masa percobaan!";
+                default:
+                    return "Pak Kepala Balai memberi kesempatan terakhir: berkas shift selesai, namun cobalah dengar contoh logat di Buku Panduan Logat agar skormu naik.";
             }
         }
     }
