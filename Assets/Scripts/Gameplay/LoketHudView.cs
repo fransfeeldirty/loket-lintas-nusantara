@@ -90,6 +90,7 @@ namespace LoketNusantara.Gameplay
         private readonly RectTransform[] _waveformBars = new RectTransform[24];
         private readonly Image[] _waveformBarImages = new Image[24];
 
+        public bool HasCustomMainMenuSprites { get; private set; }
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
         public bool IsGameplayHudVisible => _hudPlayPanel != null && _hudPlayPanel.activeSelf;
@@ -321,26 +322,114 @@ namespace LoketNusantara.Gameplay
 
         private void BuildMainMenuLayer(Transform root)
         {
-            _mainMenuPanel = CreatePanel("MainMenuOverlay", root, new Vector2(0.20f, 0.12f), new Vector2(0.80f, 0.88f), Vector2.zero, Vector2.zero, LoketTheme.PanelDarkTeak);
-            AddBrassBorder(_mainMenuPanel, 3f);
+            Sprite panelSprite = Resources.Load<Sprite>("UI/MainMenu/Panel_LoketCenter_2x");
+            Sprite logoSprite = Resources.Load<Sprite>("UI/MainMenu/Logo_LoketLintasNusantara");
 
-            CreateLabel("Title", _mainMenuPanel.transform, "LOKET LINTAS NUSANTARA", 42, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.94f));
-            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Acak per Shift, Maksimal SP 2)", 21, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.68f), new Vector2(0.94f, 0.80f));
+            _mainMenuPanel = CreatePanel("MainMenuOverlay", root, new Vector2(0.20f, 0.12f), new Vector2(0.80f, 0.88f), Vector2.zero, Vector2.zero, panelSprite != null ? Color.white : LoketTheme.PanelDarkTeak);
+            if (panelSprite != null)
+            {
+                Image panelImg = _mainMenuPanel.GetComponent<Image>();
+                panelImg.sprite = panelSprite;
+                panelImg.type = Image.Type.Simple;
+                panelImg.color = Color.white;
+            }
+            else
+            {
+                AddBrassBorder(_mainMenuPanel, 3f);
+            }
 
-            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 19, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.58f), new Vector2(0.92f, 0.67f));
+            if (logoSprite != null)
+            {
+                GameObject logoGo = CreatePanel("LogoHeader", _mainMenuPanel.transform, new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f), Vector2.zero, Vector2.zero, Color.white);
+                Image logoImg = logoGo.GetComponent<Image>();
+                logoImg.sprite = logoSprite;
+                logoImg.preserveAspect = true;
+                logoImg.raycastTarget = false;
+            }
+            else
+            {
+                CreateLabel("Title", _mainMenuPanel.transform, "LOKET LINTAS NUSANTARA", 42, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.94f));
+            }
 
-            GameObject meterTrack = CreatePanel("MainMenuMicMeterTrack", _mainMenuPanel.transform, new Vector2(0.24f, 0.52f), new Vector2(0.76f, 0.56f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Acak per Shift, Maksimal SP 2)", 18, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.70f), new Vector2(0.94f, 0.77f));
+
+            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 17, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.63f), new Vector2(0.92f, 0.69f));
+
+            GameObject meterTrack = CreatePanel("MainMenuMicMeterTrack", _mainMenuPanel.transform, new Vector2(0.24f, 0.59f), new Vector2(0.76f, 0.625f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
             AddBrassBorder(meterTrack, 1f);
             GameObject meterFill = CreatePanel("MainMenuMicMeterFill", meterTrack.transform, Vector2.zero, new Vector2(0.08f, 1f), Vector2.zero, Vector2.zero, LoketTheme.AccentAgedBrass);
             _mainMenuMicMeterFill = meterFill.GetComponent<RectTransform>();
 
-            _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.43f), new Vector2(0.72f, 0.50f), false, () => OnRecheckMicRequested?.Invoke());
+            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.47f), new Vector2(0.76f, 0.56f), true, () => OnStartShiftRequested?.Invoke());
+            Button handbookBtn = CreateAccessibleButton("BtnMainMenuHandbook", _mainMenuPanel.transform, "Buku Panduan Logat & Rekor", new Vector2(0.24f, 0.37f), new Vector2(0.50f, 0.44f), false, () => OnOpenDialectHandbookRequested?.Invoke());
+            _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita", new Vector2(0.51f, 0.37f), new Vector2(0.76f, 0.44f), false, () => OnReplayStoryRequested?.Invoke());
+            Button settingsBtn = CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.26f), new Vector2(0.76f, 0.34f), false, () => RequestToggleSettings());
+            _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.17f), new Vector2(0.72f, 0.24f), false, () => OnRecheckMicRequested?.Invoke());
+            Button quitBtn = CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.14f), false, () => OnQuitRequested?.Invoke());
 
-            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.32f), new Vector2(0.76f, 0.41f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnMainMenuHandbook", _mainMenuPanel.transform, "Buku Panduan Logat & Rekor", new Vector2(0.24f, 0.23f), new Vector2(0.50f, 0.30f), false, () => OnOpenDialectHandbookRequested?.Invoke());
-            _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita", new Vector2(0.51f, 0.23f), new Vector2(0.76f, 0.30f), false, () => OnReplayStoryRequested?.Invoke());
-            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.13f), new Vector2(0.76f, 0.21f), false, () => RequestToggleSettings());
-            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.03f), new Vector2(0.76f, 0.11f), false, () => OnQuitRequested?.Invoke());
+            Color darkInk = new Color(0.102f, 0.078f, 0.063f, 1f);
+            Color deepCrimson = new Color(0.478f, 0.094f, 0.106f, 1f);
+
+            bool allApplied = panelSprite != null && logoSprite != null;
+            allApplied &= ApplyCustomButtonSprites(_startShiftButton, "BtnStartShift", darkInk);
+            allApplied &= ApplyCustomButtonSprites(handbookBtn, "BtnMainMenuHandbook", darkInk);
+            allApplied &= ApplyCustomButtonSprites(_mainMenuReplayStoryButton, "BtnReplayStory", darkInk);
+            allApplied &= ApplyCustomButtonSprites(settingsBtn, "BtnMenuSettings", LoketTheme.TextWarmIvory);
+            allApplied &= ApplyCustomButtonSprites(_mainMenuRecheckMicButton, "BtnMainMenuRecheckMic", deepCrimson);
+            allApplied &= ApplyCustomButtonSprites(quitBtn, "BtnQuit", LoketTheme.TextWarmIvory);
+            HasCustomMainMenuSprites = allApplied;
+        }
+
+        private static bool ApplyCustomButtonSprites(Button button, string spritePrefix, Color labelColor)
+        {
+            if (button == null)
+            {
+                return false;
+            }
+
+            Sprite normal = Resources.Load<Sprite>($"UI/MainMenu/{spritePrefix}_Normal");
+            Sprite hover = Resources.Load<Sprite>($"UI/MainMenu/{spritePrefix}_Hover");
+            Sprite pressed = Resources.Load<Sprite>($"UI/MainMenu/{spritePrefix}_Pressed");
+            if (normal == null || hover == null || pressed == null)
+            {
+                return false;
+            }
+
+            Image img = button.GetComponent<Image>();
+            if (img != null)
+            {
+                img.sprite = normal;
+                img.type = Image.Type.Simple;
+                img.color = Color.white;
+            }
+
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState
+            {
+                highlightedSprite = hover,
+                pressedSprite = pressed,
+                selectedSprite = hover,
+                disabledSprite = normal
+            };
+
+            Text label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.color = labelColor;
+            }
+
+            return true;
+        }
+
+        public Color GetMainMenuButtonLabelColor(string buttonName)
+        {
+            if (_mainMenuPanel == null || string.IsNullOrWhiteSpace(buttonName))
+            {
+                return Color.clear;
+            }
+            Transform tf = _mainMenuPanel.transform.Find(buttonName);
+            Text txt = tf != null ? tf.GetComponentInChildren<Text>() : null;
+            return txt != null ? txt.color : Color.clear;
         }
 
         private void BuildDialectHandbookLayer(Transform root)
