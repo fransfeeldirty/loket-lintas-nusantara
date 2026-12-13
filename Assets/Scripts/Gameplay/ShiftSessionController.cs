@@ -23,12 +23,15 @@ namespace LoketNusantara.Gameplay
         [SerializeField] private TribeProfile[] tribePool;
 
         private readonly ShiftDeckManager _deckManager = new ShiftDeckManager();
+        private readonly StoryOnboardingController _onboarding = new StoryOnboardingController();
         private readonly float[] _waveformLevels = new float[24];
 
         private ITranscriber _transcriber;
         private IMicrophoneService _micService;
         private AccentEvaluator _evaluator;
         private ShiftScoreCalculator _scoreCalculator;
+        private PlayerProgressData _progressData;
+        private AudioSource _previewAudioSource;
         private List<ShiftGuestAssignment> _activeQueue = new List<ShiftGuestAssignment>();
 
         private int _currentGuestIndex = -1;
@@ -51,6 +54,7 @@ namespace LoketNusantara.Gameplay
 
         public int CurrentGuestPatience => _scoreCalculator != null ? _scoreCalculator.CurrentGuestPatience : 3;
         public int CurrentSpCount => _scoreCalculator != null ? _scoreCalculator.SpCount : 0;
+        public PlayerProgressData ProgressData => _progressData ?? (_progressData = LocalProgressStore.Load());
 
         public void BindSceneDependencies(
             RoomStageController stage,
@@ -97,6 +101,10 @@ namespace LoketNusantara.Gameplay
             {
                 tribePool = Resources.LoadAll<TribeProfile>("Tribes");
             }
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
 
             if (_transcriber == null && whisperManager != null)
             {
@@ -142,7 +150,14 @@ namespace LoketNusantara.Gameplay
             }
             _hudEventsWired = true;
 
-            hudView.OnStartShiftRequested += () => StartNewShift();
+            hudView.OnStartShiftRequested += HandleStartShiftMenuAction;
+            hudView.OnReplayStoryRequested += StartStoryOnboarding;
+            hudView.OnOpenDialectHandbookRequested += OpenDialectHandbook;
+            hudView.OnPreviewTribeGreetingRequested += PreviewTribeGreetingAudio;
+            hudView.OnOnboardingNextRequested += HandleOnboardingNext;
+            hudView.OnOnboardingSkipRequested += HandleOnboardingSkip;
+            hudView.OnOnboardingMicTestDown += HandleOnboardingMicTestDown;
+            hudView.OnOnboardingMicTestUp += HandleOnboardingMicTestUp;
             hudView.OnReplayExampleRequested += ReplayReferenceExample;
             hudView.OnPushToTalkDown += HandlePushToTalkPressed;
             hudView.OnPushToTalkUp += () => _ = HandlePushToTalkReleasedAsync();
@@ -154,6 +169,142 @@ namespace LoketNusantara.Gameplay
             hudView.OnToggleReducedMotionRequested += HandleToggleReducedMotion;
             hudView.OnReturnToMainMenuRequested += CancelShiftAndReturnToMainMenu;
             hudView.OnQuitRequested += () => Application.Quit();
+        }
+
+        public void HandleStartShiftMenuAction()
+        {
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
+
+            if (!_progressData.hasCompletedOnboarding && !_isShiftActive && hudView != null && hudView.IsMainMenuVisible)
+            {
+                StartStoryOnboarding();
+                return;
+            }
+
+            StartNewShift();
+        }
+
+        public void StartStoryOnboarding()
+        {
+            StopPreviewAudio();
+            _onboarding.BeginOnboarding();
+            if (hudView != null)
+            {
+                hudView.ShowStoryOnboarding(_onboarding);
+            }
+        }
+
+        public void SetProgressDataForTesting(PlayerProgressData data)
+        {
+            _progressData = data ?? new PlayerProgressData();
+        }
+
+        private void HandleOnboardingNext()
+        {
+            if (_onboarding.CurrentStage == OnboardingStage.MicCheck)
+            {
+                CompleteOnboardingAndStartShift();
+                return;
+            }
+
+            _onboarding.NextCard();
+            if (hudView != null)
+            {
+                hudView.ShowStoryOnboarding(_onboarding);
+            }
+        }
+
+        private void HandleOnboardingSkip()
+        {
+            CancelMicrophoneRecordingCleanly();
+            CompleteOnboardingAndStartShift();
+        }
+
+        private void CompleteOnboardingAndStartShift()
+        {
+            _onboarding.SkipOnboarding();
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
+            _progressData.hasCompletedOnboarding = true;
+            if (Application.isPlaying)
+            {
+                LocalProgressStore.Save(null, _progressData);
+            }
+            StartNewShift();
+        }
+
+        private void HandleOnboardingMicTestDown()
+        {
+            if (!_onboarding.IsActive || _onboarding.CurrentStage != OnboardingStage.MicCheck || _micService == null)
+            {
+                return;
+            }
+            if (!_micService.TryBeginRecording(out _))
+            {
+                HandleRecheckMicrophone();
+            }
+        }
+
+        private void HandleOnboardingMicTestUp()
+        {
+            if (!_onboarding.IsActive || _onboarding.CurrentStage != OnboardingStage.MicCheck || _micService == null || !_micService.IsRecording)
+            {
+                return;
+            }
+            if (_micService.TryEndRecordingAndGetPcm16k(out float[] pcm, out _))
+            {
+                _onboarding.EvaluateMicCheckSample(pcm);
+                if (hudView != null)
+                {
+                    hudView.ShowStoryOnboarding(_onboarding);
+                }
+            }
+        }
+
+        private void OpenDialectHandbook()
+        {
+            if (tribePool == null || tribePool.Length == 0)
+            {
+                tribePool = Resources.LoadAll<TribeProfile>("Tribes");
+            }
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
+            if (hudView != null)
+            {
+                hudView.ShowDialectHandbook(tribePool, _progressData);
+            }
+        }
+
+        private void PreviewTribeGreetingAudio(TribeProfile tribe)
+        {
+            if (tribe == null || tribe.greetingClip == null || !Application.isPlaying)
+            {
+                return;
+            }
+            if (_previewAudioSource == null)
+            {
+                _previewAudioSource = gameObject.AddComponent<AudioSource>();
+                _previewAudioSource.playOnAwake = false;
+                _previewAudioSource.spatialBlend = 0f;
+            }
+            _previewAudioSource.Stop();
+            _previewAudioSource.clip = tribe.greetingClip;
+            _previewAudioSource.Play();
+        }
+
+        private void StopPreviewAudio()
+        {
+            if (_previewAudioSource != null && _previewAudioSource.isPlaying)
+            {
+                _previewAudioSource.Stop();
+            }
         }
 
         public void StartNewShift(int? seed = null)
@@ -511,9 +662,11 @@ namespace LoketNusantara.Gameplay
             if (_scoreCalculator.IsFired)
             {
                 _isShiftActive = false;
+                ShiftReport report = _scoreCalculator.BuildReport();
+                RecordAndPersistShiftProgress(report);
                 if (hudView != null)
                 {
-                    hudView.ShowGameOver(_scoreCalculator.BuildReport());
+                    hudView.ShowGameOver(report);
                 }
                 return;
             }
@@ -521,14 +674,31 @@ namespace LoketNusantara.Gameplay
             if (_scoreCalculator.IsShiftOver)
             {
                 _isShiftActive = false;
+                ShiftReport report = _scoreCalculator.BuildReport();
+                List<string> newRecords = RecordAndPersistShiftProgress(report);
                 if (hudView != null)
                 {
-                    hudView.ShowShiftReport(_scoreCalculator.BuildReport());
+                    hudView.ShowShiftReport(report, newRecords);
                 }
                 return;
             }
 
             AdvanceToNextGuest();
+        }
+
+        private List<string> RecordAndPersistShiftProgress(ShiftReport report)
+        {
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
+            _progressData.hasCompletedOnboarding = true;
+            List<string> newRecords = LocalProgressStore.RecordShiftReport(_progressData, report);
+            if (Application.isPlaying)
+            {
+                LocalProgressStore.Save(null, _progressData);
+            }
+            return newRecords;
         }
 
         private void AdvanceToNextGuest()
@@ -537,9 +707,11 @@ namespace LoketNusantara.Gameplay
             if (_currentGuestIndex >= _activeQueue.Count)
             {
                 _isShiftActive = false;
+                ShiftReport report = _scoreCalculator.BuildReport();
+                List<string> newRecords = RecordAndPersistShiftProgress(report);
                 if (hudView != null)
                 {
-                    hudView.ShowShiftReport(_scoreCalculator.BuildReport());
+                    hudView.ShowShiftReport(report, newRecords);
                 }
                 return;
             }
@@ -729,13 +901,20 @@ namespace LoketNusantara.Gameplay
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
+                if (hudView != null && hudView.IsDialectHandbookVisible)
+                {
+                    StopPreviewAudio();
+                    hudView.CloseDialectHandbook();
+                    return;
+                }
                 OpenOrToggleSettingsModal();
                 return;
             }
 
             if (_micService is MicrophoneCaptureService concreteMic)
             {
-                concreteMic.PassiveMonitorAllowed = hudView != null && (hudView.IsMainMenuVisible || _isShiftActive);
+                bool onOnboardingMic = _onboarding.IsActive && _onboarding.CurrentStage == OnboardingStage.MicCheck;
+                concreteMic.PassiveMonitorAllowed = hudView != null && (hudView.IsMainMenuVisible || onOnboardingMic || _isShiftActive);
                 concreteMic.VadGateOpen = _isShiftActive
                     && !_isTransitioningGuest
                     && !_isEvaluating
@@ -751,6 +930,15 @@ namespace LoketNusantara.Gameplay
                 {
                     hudView.UpdateWaveformBars(_waveformLevels);
                 }
+                else if (hudView.IsStoryOnboardingVisible && _onboarding.CurrentStage == OnboardingStage.MicCheck)
+                {
+                    float avg = 0f;
+                    for (int i = 0; i < _waveformLevels.Length; i++)
+                    {
+                        avg += _waveformLevels[i];
+                    }
+                    hudView.UpdateOnboardingMicMeter(avg / _waveformLevels.Length, _micService.IsRecording);
+                }
                 else if (hudView.IsMainMenuVisible)
                 {
                     float avg = 0f;
@@ -760,6 +948,26 @@ namespace LoketNusantara.Gameplay
                     }
                     hudView.UpdateMainMenuMicMeter(avg / _waveformLevels.Length);
                 }
+            }
+
+            if (hudView != null && hudView.IsStoryOnboardingVisible && !hudView.IsSettingsVisible)
+            {
+                if (_onboarding.CurrentStage != OnboardingStage.MicCheck && Input.GetKeyDown(KeyCode.Space))
+                {
+                    HandleOnboardingNext();
+                }
+                else if (_onboarding.CurrentStage == OnboardingStage.MicCheck)
+                {
+                    if (Input.GetKeyDown(KeyCode.V))
+                    {
+                        HandleOnboardingMicTestDown();
+                    }
+                    else if (Input.GetKeyUp(KeyCode.V))
+                    {
+                        HandleOnboardingMicTestUp();
+                    }
+                }
+                return;
             }
 
             if (!_isShiftActive || (hudView != null && hudView.IsSettingsVisible))

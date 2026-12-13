@@ -151,5 +151,52 @@ namespace LoketNusantara.Tests.EditMode
                 Object.DestroyImmediate(canvasGo);
             }
         }
+
+        [Test]
+        public void SkEpilogueReportAndDialectHandbook_DisplayGuestBreakdownNewRecordsAndTribeVoiceStatus()
+        {
+            var canvasGo = new GameObject("SkAndHandbookCanvas", typeof(Canvas));
+            try
+            {
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                var calc = new ShiftScoreCalculator(6);
+                calc.RecordAttempt("Bali", "Bali", 91);
+                calc.RecordAttempt("Jawa", "Jawa", 86);
+                calc.RecordAttempt("Sunda", "Sunda", 87);
+                calc.RecordAttempt("Minang", "Minang", 85);
+                calc.RecordAttempt("Papua", "Papua", 88);
+                calc.RecordAttempt("Batak", "Batak", 86);
+                ShiftReport report = calc.BuildReport();
+
+                var progress = new PlayerProgressData();
+                List<string> newRecords = LocalProgressStore.RecordShiftReport(progress, report);
+                hud.ShowShiftReport(report, newRecords);
+
+                Assert.IsTrue(hud.IsShiftReportVisible);
+                StringAssert.Contains("SK PENGANGKATAN KHUSUS", hud.ShiftReportTitleText);
+                StringAssert.Contains("Pak Kepala Balai", hud.ShiftReportDetailsText);
+                StringAssert.Contains("REKOR BARU!", hud.ShiftReportDetailsText);
+                StringAssert.Contains("Bali", hud.ShiftReportDetailsText);
+                StringAssert.Contains("91%", hud.ShiftReportDetailsText);
+
+                TribeProfile[] tribes = Resources.LoadAll<TribeProfile>("Tribes");
+                hud.ShowDialectHandbook(tribes, progress);
+                Assert.IsTrue(hud.IsDialectHandbookVisible);
+                StringAssert.Contains("Suara Asli", hud.DialectHandbookSummaryText);
+                StringAssert.Contains("[CONTOH AWAL]", hud.DialectHandbookSummaryText);
+                StringAssert.Contains("91%", hud.DialectHandbookSummaryText);
+
+                TribeProfile previewed = null;
+                hud.OnPreviewTribeGreetingRequested += t => previewed = t;
+                hud.TriggerHandbookGreetingPreview(tribes[0]);
+                Assert.AreEqual(tribes[0], previewed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(canvasGo);
+            }
+        }
     }
 }

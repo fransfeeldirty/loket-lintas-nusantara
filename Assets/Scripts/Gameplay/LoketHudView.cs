@@ -22,6 +22,7 @@ namespace LoketNusantara.Gameplay
         private GameObject _mainMenuPanel;
         private GameObject _hudPlayPanel;
         private GameObject _storyOnboardingPanel;
+        private GameObject _dialectHandbookPanel;
         private GameObject _settingsBackdropPanel;
         private GameObject _settingsModalPanel;
         private GameObject _reportOverlayPanel;
@@ -76,6 +77,10 @@ namespace LoketNusantara.Gameplay
         private Text _reportDetailsText;
         private Button _reportPlayAgainButton;
 
+        private Transform _handbookListContainer;
+        private Button _handbookCloseButton;
+        private string _dialectHandbookSummaryText = string.Empty;
+
         private bool _currentBoundPhraseHasClip = true;
         private bool _pointerHeldOnPtt;
         private GameObject _preModalSelectedObject;
@@ -87,6 +92,8 @@ namespace LoketNusantara.Gameplay
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
         public bool IsStoryOnboardingVisible => _storyOnboardingPanel != null && _storyOnboardingPanel.activeSelf;
+        public bool IsDialectHandbookVisible => _dialectHandbookPanel != null && _dialectHandbookPanel.activeSelf;
+        public string DialectHandbookSummaryText => _dialectHandbookSummaryText;
         public bool IsOnboardingMicCheckUiVisible => _storyMicCheckGroup != null && _storyMicCheckGroup.activeSelf;
         public string StoryOnboardingBodyText => _storyBodyText != null ? _storyBodyText.text : string.Empty;
         public bool IsSettingsVisible => _settingsBackdropPanel != null && _settingsBackdropPanel.activeSelf;
@@ -94,7 +101,9 @@ namespace LoketNusantara.Gameplay
         public bool IsExampleBadgeVisible => _exampleBadgeObj != null && _exampleBadgeObj.activeSelf;
         public string ExampleBadgeText => _exampleBadgeText != null ? _exampleBadgeText.text : string.Empty;
         public string EvaluationStampText => _stampBannerText != null ? _stampBannerText.text : string.Empty;
+        public string ShiftReportTitleText => _reportTitleText != null ? _reportTitleText.text : string.Empty;
         public string ShiftReportRankText => _reportRankText != null ? _reportRankText.text : string.Empty;
+        public string ShiftReportDetailsText => _reportDetailsText != null ? _reportDetailsText.text : string.Empty;
 
         public Button PushToTalkButton => _pushToTalkButton;
         public Button ReplayExampleButton => _replayExampleButton;
@@ -105,6 +114,8 @@ namespace LoketNusantara.Gameplay
 
         public event Action OnStartShiftRequested;
         public event Action OnReplayStoryRequested;
+        public event Action OnOpenDialectHandbookRequested;
+        public event Action<TribeProfile> OnPreviewTribeGreetingRequested;
         public event Action OnOnboardingNextRequested;
         public event Action OnOnboardingSkipRequested;
         public event Action OnOnboardingMicTestDown;
@@ -171,6 +182,7 @@ namespace LoketNusantara.Gameplay
             BuildHudPlayLayer(rootCanvas.transform);
             BuildMainMenuLayer(rootCanvas.transform);
             BuildStoryOnboardingLayer(rootCanvas.transform);
+            BuildDialectHandbookLayer(rootCanvas.transform);
             BuildReportLayer(rootCanvas.transform);
             BuildSettingsModalLayer(rootCanvas.transform);
 
@@ -317,12 +329,28 @@ namespace LoketNusantara.Gameplay
             GameObject meterFill = CreatePanel("MainMenuMicMeterFill", meterTrack.transform, Vector2.zero, new Vector2(0.08f, 1f), Vector2.zero, Vector2.zero, LoketTheme.AccentAgedBrass);
             _mainMenuMicMeterFill = meterFill.GetComponent<RectTransform>();
 
-            _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.42f), new Vector2(0.72f, 0.50f), false, () => OnRecheckMicRequested?.Invoke());
+            _mainMenuRecheckMicButton = CreateAccessibleButton("BtnMainMenuRecheckMic", _mainMenuPanel.transform, "Periksa Ulang Mikrofon", new Vector2(0.28f, 0.43f), new Vector2(0.72f, 0.50f), false, () => OnRecheckMicRequested?.Invoke());
 
-            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.30f), new Vector2(0.76f, 0.40f), true, () => OnStartShiftRequested?.Invoke());
-            _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita & Tes Mic", new Vector2(0.24f, 0.20f), new Vector2(0.76f, 0.28f), false, () => OnReplayStoryRequested?.Invoke());
-            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.11f), new Vector2(0.76f, 0.18f), false, () => RequestToggleSettings());
-            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.02f), new Vector2(0.76f, 0.09f), false, () => OnQuitRequested?.Invoke());
+            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.32f), new Vector2(0.76f, 0.41f), true, () => OnStartShiftRequested?.Invoke());
+            CreateAccessibleButton("BtnMainMenuHandbook", _mainMenuPanel.transform, "Buku Panduan Logat & Rekor", new Vector2(0.24f, 0.23f), new Vector2(0.50f, 0.30f), false, () => OnOpenDialectHandbookRequested?.Invoke());
+            _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita", new Vector2(0.51f, 0.23f), new Vector2(0.76f, 0.30f), false, () => OnReplayStoryRequested?.Invoke());
+            CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.13f), new Vector2(0.76f, 0.21f), false, () => RequestToggleSettings());
+            CreateAccessibleButton("BtnQuit", _mainMenuPanel.transform, "Keluar Permainan", new Vector2(0.24f, 0.03f), new Vector2(0.76f, 0.11f), false, () => OnQuitRequested?.Invoke());
+        }
+
+        private void BuildDialectHandbookLayer(Transform root)
+        {
+            _dialectHandbookPanel = CreatePanel("DialectHandbookOverlay", root, new Vector2(0.14f, 0.10f), new Vector2(0.86f, 0.90f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
+            AddBrassBorder(_dialectHandbookPanel, 3f);
+
+            CreateLabel("HandbookTitle", _dialectHandbookPanel.transform, "BUKU PANDUAN LOGAT NUSANTARA", 34, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.96f));
+            CreateLabel("HandbookSubtitle", _dialectHandbookPanel.transform, "Dengarkan sapaan asli tiap suku dan pantau rekor kelulusan terbaikmu.", 19, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.80f), new Vector2(0.94f, 0.86f));
+
+            GameObject listObj = CreatePanel("HandbookListContainer", _dialectHandbookPanel.transform, new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.79f), Vector2.zero, Vector2.zero, Color.clear);
+            _handbookListContainer = listObj.transform;
+
+            _handbookCloseButton = CreateAccessibleButton("BtnCloseHandbook", _dialectHandbookPanel.transform, "Tutup Buku Panduan [Esc]", new Vector2(0.30f, 0.03f), new Vector2(0.70f, 0.12f), true, () => CloseDialectHandbook());
+            _dialectHandbookPanel.SetActive(false);
         }
 
         private void BuildStoryOnboardingLayer(Transform root)
@@ -375,15 +403,16 @@ namespace LoketNusantara.Gameplay
 
         private void BuildReportLayer(Transform root)
         {
-            _reportOverlayPanel = CreatePanel("ShiftReportOverlay", root, new Vector2(0.20f, 0.14f), new Vector2(0.80f, 0.86f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
+            _reportOverlayPanel = CreatePanel("ShiftReportOverlay", root, new Vector2(0.16f, 0.08f), new Vector2(0.84f, 0.92f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
             AddBrassBorder(_reportOverlayPanel, 3f);
 
-            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 36, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.93f));
-            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 30, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.64f), new Vector2(0.94f, 0.78f));
-            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 23, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.34f), new Vector2(0.92f, 0.62f));
+            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 31, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.96f));
+            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 24, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.74f), new Vector2(0.94f, 0.83f));
+            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 19, TextAnchor.UpperCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.20f), new Vector2(0.94f, 0.73f));
 
-            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.12f, 0.10f), new Vector2(0.52f, 0.24f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Kembali ke Menu Utama", new Vector2(0.56f, 0.10f), new Vector2(0.88f, 0.24f), false, () => OnReturnToMainMenuRequested?.Invoke());
+            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.06f, 0.05f), new Vector2(0.36f, 0.16f), true, () => OnStartShiftRequested?.Invoke());
+            CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.38f, 0.05f), new Vector2(0.66f, 0.16f), false, () => OnOpenDialectHandbookRequested?.Invoke());
+            CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.68f, 0.05f), new Vector2(0.94f, 0.16f), false, () => OnReturnToMainMenuRequested?.Invoke());
 
             _reportOverlayPanel.SetActive(false);
         }
@@ -450,9 +479,110 @@ namespace LoketNusantara.Gameplay
             {
                 _storyOnboardingPanel.SetActive(false);
             }
+            if (_dialectHandbookPanel != null)
+            {
+                _dialectHandbookPanel.SetActive(false);
+            }
             _reportOverlayPanel.SetActive(false);
             SetSettingsVisible(false);
             SelectForKeyboard(_startShiftButton);
+        }
+
+        public void ShowDialectHandbook(IReadOnlyList<TribeProfile> tribes, PlayerProgressData progress)
+        {
+            if (_dialectHandbookPanel == null || _handbookListContainer == null)
+            {
+                return;
+            }
+
+            _mainMenuPanel.SetActive(false);
+            _hudPlayPanel.SetActive(false);
+            _reportOverlayPanel.SetActive(false);
+            SetSettingsVisible(false);
+            _dialectHandbookPanel.SetActive(true);
+
+            for (int i = _handbookListContainer.childCount - 1; i >= 0; i--)
+            {
+                Transform child = _handbookListContainer.GetChild(i);
+                if (Application.isPlaying)
+                {
+                    Destroy(child.gameObject);
+                }
+                else
+                {
+                    DestroyImmediate(child.gameObject);
+                }
+            }
+
+            var sb = new System.Text.StringBuilder();
+            if (tribes != null && tribes.Count > 0)
+            {
+                int count = tribes.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    TribeProfile t = tribes[i];
+                    if (t == null)
+                    {
+                        continue;
+                    }
+
+                    bool hasHuman = HasAnyHumanVoice(t);
+                    string voiceTag = hasHuman ? "Suara Asli" : "[CONTOH AWAL]";
+                    int best = LocalProgressStore.GetBestScore(progress, t.tribeId);
+                    int passes = LocalProgressStore.GetPassCount(progress, t.tribeId);
+                    string recordLabel = passes > 0
+                        ? $"Rekor: {best}% ({passes}x lulus)"
+                        : "Belum Lulus";
+
+                    string lineSummary = $"{t.tribeDisplayName} ({t.regionName}, {t.npcDisplayName}) | {voiceTag} | {recordLabel}";
+                    sb.AppendLine(lineSummary);
+
+                    float yTop = 1f - i / (float)count;
+                    float yBot = 1f - (i + 0.90f) / (float)count;
+                    GameObject row = CreatePanel($"HandbookRow_{t.tribeId}", _handbookListContainer, new Vector2(0f, yBot), new Vector2(1f, yTop), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+                    AddBrassBorder(row, 1f);
+
+                    CreateLabel("TribeInfo", row.transform, lineSummary, 18, TextAnchor.MiddleLeft, LoketTheme.TextWarmIvory, new Vector2(0.02f, 0.05f), new Vector2(0.74f, 0.95f));
+                    TribeProfile capturedTribe = t;
+                    CreateAccessibleButton($"BtnPreview_{t.tribeId}", row.transform, "Dengar Sapaan", new Vector2(0.76f, 0.12f), new Vector2(0.98f, 0.88f), false, () => TriggerHandbookGreetingPreview(capturedTribe));
+                }
+            }
+
+            _dialectHandbookSummaryText = sb.ToString();
+            SelectForKeyboard(_handbookCloseButton);
+        }
+
+        public void TriggerHandbookGreetingPreview(TribeProfile tribe)
+        {
+            if (tribe != null)
+            {
+                OnPreviewTribeGreetingRequested?.Invoke(tribe);
+            }
+        }
+
+        public void CloseDialectHandbook()
+        {
+            if (_dialectHandbookPanel != null)
+            {
+                _dialectHandbookPanel.SetActive(false);
+            }
+            ShowMainMenu();
+        }
+
+        private static bool HasAnyHumanVoice(TribeProfile tribe)
+        {
+            if (tribe == null || tribe.challengePhrases == null)
+            {
+                return false;
+            }
+            for (int i = 0; i < tribe.challengePhrases.Count; i++)
+            {
+                if (tribe.challengePhrases[i] != null && tribe.challengePhrases[i].isHumanRecorded)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public void ShowStoryOnboarding(StoryOnboardingController controller)
@@ -616,6 +746,10 @@ namespace LoketNusantara.Gameplay
             if (IsSettingsVisible)
             {
                 return _settingsModalPanel.transform;
+            }
+            if (IsDialectHandbookVisible)
+            {
+                return _dialectHandbookPanel.transform;
             }
             if (IsStoryOnboardingVisible)
             {
@@ -885,30 +1019,62 @@ namespace LoketNusantara.Gameplay
 
         public void ShowGameOver(ShiftReport report)
         {
+            ShowShiftReport(report, null);
+        }
+
+        public void ShowShiftReport(ShiftReport report, IReadOnlyList<string> newRecordTribeIds = null)
+        {
             _hudPlayPanel.SetActive(false);
+            if (_dialectHandbookPanel != null)
+            {
+                _dialectHandbookPanel.SetActive(false);
+            }
             _reportOverlayPanel.SetActive(true);
-            _reportTitleText.text = "DIPECAT (SURAT PERINGATAN 3)";
-            _reportRankText.text = "Masa Percobaan Gagal Diselesaikan";
-            _reportDetailsText.text =
-                $"Rata-rata Skor Logat: {report.AverageScore:F1}%\n" +
-                $"Total Surat Peringatan: {report.SpCount}/3\n" +
-                $"Logat Paling Lumayan: {report.BestTribeName}\n" +
-                $"Logat Paling Kaku: {report.StiffestTribeName}";
+            _reportTitleText.text = string.IsNullOrWhiteSpace(report.SkHeadline)
+                ? "RAPOR EVALUASI PEGAWAI LOKET"
+                : report.SkHeadline;
+            _reportRankText.text = report.IsFired ? "Masa Percobaan Gagal Diselesaikan" : report.RankTitle;
+
+            var sb = new System.Text.StringBuilder();
+            if (!string.IsNullOrWhiteSpace(report.EpilogueNarrative))
+            {
+                sb.AppendLine(report.EpilogueNarrative);
+                sb.AppendLine();
+            }
+            sb.AppendLine($"Rata-rata Kemiripan: {report.AverageScore:F1}%  |  SP: {report.SpCount}/3");
+            sb.AppendLine($"Paling Fasih: {report.BestTribeName}  |  Paling Kaku: {report.StiffestTribeName}");
+            sb.AppendLine();
+
+            if (report.GuestEntries != null && report.GuestEntries.Count > 0)
+            {
+                for (int i = 0; i < report.GuestEntries.Count; i++)
+                {
+                    GuestShiftEntry entry = report.GuestEntries[i];
+                    string statusText = entry.Passed ? $"Lulus ({entry.Score}%)" : "Gagal (SP)";
+                    bool isNewRecord = newRecordTribeIds != null && ContainsIgnoreCase(newRecordTribeIds, entry.TribeId);
+                    string badge = isNewRecord ? " [REKOR BARU!]" : string.Empty;
+                    sb.AppendLine($"{i + 1}. {entry.TribeDisplayName}: {statusText}{badge}");
+                }
+            }
+
+            _reportDetailsText.text = sb.ToString();
             SelectForKeyboard(_reportPlayAgainButton);
         }
 
-        public void ShowShiftReport(ShiftReport report)
+        private static bool ContainsIgnoreCase(IReadOnlyList<string> items, string target)
         {
-            _hudPlayPanel.SetActive(false);
-            _reportOverlayPanel.SetActive(true);
-            _reportTitleText.text = "RAPOR EVALUASI PEGAWAI LOKET";
-            _reportRankText.text = report.RankTitle;
-            _reportDetailsText.text =
-                $"Rata-rata Kemiripan Logat: {report.AverageScore:F1}%\n" +
-                $"Surat Peringatan Diterima: {report.SpCount}/3\n" +
-                $"Logat Paling Fasih: {report.BestTribeName}\n" +
-                $"Logat Paling Kaku: {report.StiffestTribeName}";
-            SelectForKeyboard(_reportPlayAgainButton);
+            if (items == null || string.IsNullOrWhiteSpace(target))
+            {
+                return false;
+            }
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (string.Equals(items[i], target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public void UpdateWaveformBars(float[] levels24)
@@ -964,7 +1130,7 @@ namespace LoketNusantara.Gameplay
 
         private static EventSystem ResolveEventSystem()
         {
-            return EventSystem.current != null ? EventSystem.current : FindFirstObjectByType<EventSystem>();
+            return EventSystem.current != null ? EventSystem.current : FindAnyObjectByType<EventSystem>();
         }
 
         private static GameObject CreatePanel(
