@@ -40,6 +40,7 @@ namespace LoketNusantara.Gameplay
         private AudioSource _introVideoAudioSource;
         private RenderTexture _introVideoRenderTexture;
         private bool _isPlayingIntroVideo;
+        private int _introVideoStartFrame = -1;
         private Coroutine _compareRoutine;
         private List<ShiftGuestAssignment> _activeQueue = new List<ShiftGuestAssignment>();
 
@@ -285,6 +286,7 @@ namespace LoketNusantara.Gameplay
             _introVideoPlayer.errorReceived += HandleIntroVideoError;
 
             _isPlayingIntroVideo = true;
+            _introVideoStartFrame = Time.frameCount;
             hudView.ShowIntroVideoOverlay(_introVideoRenderTexture);
             _introVideoPlayer.Play();
         }
@@ -457,6 +459,7 @@ namespace LoketNusantara.Gameplay
         public void OpenDialectHandbook()
         {
             StopPreviewAudio();
+            StopVoiceComparisonAndReplay();
             if (tribePool == null || tribePool.Length == 0)
             {
                 tribePool = Resources.LoadAll<TribeProfile>("Tribes");
@@ -477,6 +480,7 @@ namespace LoketNusantara.Gameplay
             {
                 return;
             }
+            StopVoiceComparisonAndReplay();
             if (_previewAudioSource == null)
             {
                 _previewAudioSource = gameObject.AddComponent<AudioSource>();
@@ -584,7 +588,19 @@ namespace LoketNusantara.Gameplay
 
             if (!hudView.IsSettingsVisible)
             {
+                bool interruptedReplay = IsSelfReplayPlaying;
                 StopVoiceComparisonAndReplay();
+                if (interruptedReplay)
+                {
+                    if (npcActor != null)
+                    {
+                        npcActor.StopVoiceAndReturnToIdle();
+                    }
+                    if (_isShiftActive && !_isEvaluating)
+                    {
+                        hudView.SetHudState(HudState.Ready);
+                    }
+                }
             }
 
             if (!hudView.IsSettingsVisible && _micService != null && _micService.IsRecording)
@@ -643,9 +659,12 @@ namespace LoketNusantara.Gameplay
             }
         }
 
+        public bool IsSelfReplayPlaying =>
+            _compareRoutine != null || (_playerReplayAudioSource != null && _playerReplayAudioSource.isPlaying);
+
         public void ReplaySelfRecording()
         {
-            if (!_isShiftActive || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
             {
                 return;
             }
@@ -666,7 +685,7 @@ namespace LoketNusantara.Gameplay
 
         public void CompareReferenceAndSelf()
         {
-            if (!_isShiftActive || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
             {
                 return;
             }
@@ -744,9 +763,13 @@ namespace LoketNusantara.Gameplay
                 StopCoroutine(_compareRoutine);
                 _compareRoutine = null;
             }
-            if (_playerReplayAudioSource != null && _playerReplayAudioSource.isPlaying)
+            if (_playerReplayAudioSource != null)
             {
-                _playerReplayAudioSource.Stop();
+                if (_playerReplayAudioSource.isPlaying)
+                {
+                    _playerReplayAudioSource.Stop();
+                }
+                _playerReplayAudioSource.clip = null;
             }
         }
 
@@ -829,7 +852,7 @@ namespace LoketNusantara.Gameplay
 
         private async void HandleAutoVadCaptured(float[] pcm)
         {
-            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || (npcActor != null && npcActor.IsSpeaking))
+            if (!_isShiftActive || _isTransitioningGuest || _isEvaluating || IsSelfReplayPlaying || (npcActor != null && npcActor.IsSpeaking))
             {
                 return;
             }
@@ -838,6 +861,7 @@ namespace LoketNusantara.Gameplay
 
         private async Task ProcessAttemptPcmAsync(float[] pcm)
         {
+            StopVoiceComparisonAndReplay();
             PhraseEntry phrase = CurrentPhrase;
             TribeProfile tribe = CurrentTribe;
             if (phrase == null || tribe == null)
@@ -1030,6 +1054,7 @@ namespace LoketNusantara.Gameplay
                 if (hudView != null)
                 {
                     hudView.ShowGameOver(report);
+                    hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
                 }
                 return;
             }
@@ -1280,7 +1305,7 @@ namespace LoketNusantara.Gameplay
 
             if (_isPlayingIntroVideo || (hudView != null && hudView.IsIntroVideoVisible))
             {
-                if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space))
+                if (Time.frameCount > _introVideoStartFrame && (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space)))
                 {
                     HandleSkipOrCompleteIntroVideo();
                 }
@@ -1306,6 +1331,7 @@ namespace LoketNusantara.Gameplay
                 concreteMic.VadGateOpen = _isShiftActive
                     && !_isTransitioningGuest
                     && !_isEvaluating
+                    && !IsSelfReplayPlaying
                     && (npcActor == null || !npcActor.IsSpeaking)
                     && (hudView == null || !hudView.IsSettingsVisible)
                     && (hudView == null || hudView.CurrentState == HudState.Ready);

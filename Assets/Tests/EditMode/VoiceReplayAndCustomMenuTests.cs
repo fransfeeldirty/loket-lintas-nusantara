@@ -159,6 +159,12 @@ namespace LoketNusantara.Tests.EditMode
                 Assert.IsFalse(hud.IsSelfReplayButtonInteractable);
                 Assert.IsFalse(hud.IsCompareVoicesButtonInteractable);
 
+                // Silence attempt (TooQuietOrShort) must keep self-replay disabled
+                mic.NextPcm = new float[16000];
+                session.HandlePushToTalkPressed();
+                await session.HandlePushToTalkReleasedAsync();
+                Assert.IsFalse(hud.IsSelfReplayButtonInteractable);
+
                 // Record a failing attempt on guest 1 (patience 3 -> 2, stays on same guest)
                 mic.NextPcm = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 0.70f, 150f, 175f, 160f, amplitude: 0.25f);
                 transcriber.NextTranscript = "kata asal salah semua";
@@ -169,11 +175,21 @@ namespace LoketNusantara.Tests.EditMode
                 Assert.IsTrue(hud.IsCompareVoicesButtonInteractable);
                 StringAssert.Contains("Pak Kepala Balai:", hud.EvaluationStampText);
 
-                // Triggering replay then PTT cancels replay cleanly without throwing
+                // Triggering replay then PTT disables replay during Recording cleanly
                 session.ReplaySelfRecording();
                 session.CompareReferenceAndSelf();
                 session.HandlePushToTalkPressed();
                 Assert.AreEqual(HudState.Recording, hud.CurrentState);
+                Assert.IsFalse(hud.IsSelfReplayButtonInteractable);
+
+                // Passing guest 1 advances to guest 2 and resets self-replay button to disabled
+                PhraseEntry guest1Phrase = session.CurrentPhrase;
+                float[] g1Ref = new float[guest1Phrase.referenceVoiceClip.samples];
+                guest1Phrase.referenceVoiceClip.GetData(g1Ref, 0);
+                mic.NextPcm = g1Ref;
+                transcriber.NextTranscript = guest1Phrase.targetPhrase;
+                await session.HandlePushToTalkReleasedAsync();
+                Assert.IsFalse(hud.IsSelfReplayButtonInteractable, "Advancing to next guest must disable self-replay until new attempt");
 
                 // Finish all 6 guests to verify ShiftReport highlight button appears
                 session.StartNewShift(seed: 19);

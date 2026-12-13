@@ -90,6 +90,7 @@ namespace LoketNusantara.Gameplay
         private bool _returnToReportOnHandbookClose;
 
         private bool _currentBoundPhraseHasClip = true;
+        private bool _selfReplayAvailable;
         private bool _pointerHeldOnPtt;
         private GameObject _preModalSelectedObject;
         public GameObject CurrentFocusedObject { get; private set; }
@@ -290,9 +291,21 @@ namespace LoketNusantara.Gameplay
                 _waveformBarImages[i] = bar.GetComponent<Image>();
             }
 
-            _replaySelfButton = CreateAccessibleButton("BtnReplaySelf", card.transform, "Dengar Suaramu [R]", new Vector2(0.04f, 0.25f), new Vector2(0.48f, 0.38f), false, () => OnReplaySelfRequested?.Invoke());
+            _replaySelfButton = CreateAccessibleButton("BtnReplaySelf", card.transform, "Dengar Suaramu [R]", new Vector2(0.04f, 0.25f), new Vector2(0.48f, 0.38f), false, () =>
+            {
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnReplaySelfRequested?.Invoke();
+                }
+            });
             _replaySelfButton.interactable = false;
-            _compareVoicesButton = CreateAccessibleButton("BtnCompareVoices", card.transform, "Asli vs Kamu [C]", new Vector2(0.52f, 0.25f), new Vector2(0.96f, 0.38f), false, () => OnCompareVoicesRequested?.Invoke());
+            _compareVoicesButton = CreateAccessibleButton("BtnCompareVoices", card.transform, "Asli vs Kamu [C]", new Vector2(0.52f, 0.25f), new Vector2(0.96f, 0.38f), false, () =>
+            {
+                if (!Input.GetKey(KeyCode.Space))
+                {
+                    OnCompareVoicesRequested?.Invoke();
+                }
+            });
             _compareVoicesButton.interactable = false;
 
             _replayExampleButton = CreateAccessibleButton("BtnReplayExample", card.transform, "Dengar Contoh [Spasi]", new Vector2(0.04f, 0.05f), new Vector2(0.34f, 0.22f), false, () =>
@@ -393,15 +406,21 @@ namespace LoketNusantara.Gameplay
 
             bool allApplied = panelSprite != null && logoSprite != null;
             allApplied &= ApplyCustomButtonSprites(_startShiftButton, "BtnStartShift", darkInk);
-            allApplied &= ApplyCustomButtonSprites(handbookBtn, "BtnMainMenuHandbook", darkInk);
-            allApplied &= ApplyCustomButtonSprites(_mainMenuReplayStoryButton, "BtnReplayStory", darkInk);
+            allApplied &= ApplyCustomButtonSprites(handbookBtn, "BtnMainMenuHandbook", darkInk, new Vector2(0.14f, 0.08f), new Vector2(0.95f, 0.78f), 15);
+            allApplied &= ApplyCustomButtonSprites(_mainMenuReplayStoryButton, "BtnReplayStory", darkInk, new Vector2(0.20f, 0.08f), new Vector2(0.95f, 0.92f), 16);
             allApplied &= ApplyCustomButtonSprites(settingsBtn, "BtnMenuSettings", LoketTheme.TextWarmIvory);
             allApplied &= ApplyCustomButtonSprites(_mainMenuRecheckMicButton, "BtnMainMenuRecheckMic", deepCrimson);
             allApplied &= ApplyCustomButtonSprites(quitBtn, "BtnQuit", LoketTheme.TextWarmIvory);
             HasCustomMainMenuSprites = allApplied;
         }
 
-        private static bool ApplyCustomButtonSprites(Button button, string spritePrefix, Color labelColor)
+        private static bool ApplyCustomButtonSprites(
+            Button button,
+            string spritePrefix,
+            Color labelColor,
+            Vector2? labelAnchorMin = null,
+            Vector2? labelAnchorMax = null,
+            int customFontSize = 0)
         {
             if (button == null)
             {
@@ -437,6 +456,19 @@ namespace LoketNusantara.Gameplay
             if (label != null)
             {
                 label.color = labelColor;
+                if (labelAnchorMin.HasValue && labelAnchorMax.HasValue)
+                {
+                    RectTransform labelRt = label.rectTransform;
+                    labelRt.anchorMin = labelAnchorMin.Value;
+                    labelRt.anchorMax = labelAnchorMax.Value;
+                }
+                if (customFontSize > 0)
+                {
+                    label.fontSize = customFontSize;
+                    label.resizeTextForBestFit = true;
+                    label.resizeTextMinSize = 12;
+                    label.resizeTextMaxSize = customFontSize;
+                }
             }
 
             return true;
@@ -1191,13 +1223,20 @@ namespace LoketNusantara.Gameplay
 
         public void SetSelfReplayAvailable(bool available)
         {
+            _selfReplayAvailable = available;
+            RefreshSelfReplayButtonsInteractable();
+        }
+
+        private void RefreshSelfReplayButtonsInteractable()
+        {
+            bool stateAllowsReplay = CurrentState == HudState.Ready || CurrentState == HudState.MicError;
             if (_replaySelfButton != null)
             {
-                _replaySelfButton.interactable = available;
+                _replaySelfButton.interactable = _selfReplayAvailable && stateAllowsReplay;
             }
             if (_compareVoicesButton != null)
             {
-                _compareVoicesButton.interactable = available && _currentBoundPhraseHasClip;
+                _compareVoicesButton.interactable = _selfReplayAvailable && stateAllowsReplay && _currentBoundPhraseHasClip;
             }
         }
 
@@ -1261,6 +1300,10 @@ namespace LoketNusantara.Gameplay
         public void ShowShiftReport(ShiftReport report, IReadOnlyList<string> newRecordTribeIds = null)
         {
             HideAllPrimaryPanels();
+            if (_reportPlayHighlightButton != null)
+            {
+                _reportPlayHighlightButton.gameObject.SetActive(false);
+            }
             _reportOverlayPanel.SetActive(true);
             _reportTitleText.text = string.IsNullOrWhiteSpace(report.SkHeadline)
                 ? "RAPOR EVALUASI PEGAWAI LOKET"
@@ -1344,6 +1387,7 @@ namespace LoketNusantara.Gameplay
             {
                 _replayExampleButton.interactable = replayExample;
             }
+            RefreshSelfReplayButtonsInteractable();
         }
 
         private void SelectForKeyboard(Selectable control)
