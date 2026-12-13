@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using LoketNusantara.Core;
 using LoketNusantara.Gameplay;
 using LoketNusantara.Voice;
 using NUnit.Framework;
@@ -60,7 +64,7 @@ namespace LoketNusantara.Tests.EditMode
             }
             finally
             {
-                Object.DestroyImmediate(canvasGo);
+                UnityEngine.Object.DestroyImmediate(canvasGo);
             }
         }
 
@@ -128,6 +132,94 @@ namespace LoketNusantara.Tests.EditMode
             Assert.AreNotEqual(highPass, tightPass);
             Assert.AreNotEqual(stiffAccent, wrongWords);
             Assert.AreNotEqual(stiffAccent, lowFail);
+        }
+
+        [Test]
+        public async Task ShiftSessionController_SelfReplayAndCompareControls_EnableAfterAttemptAndCancelOnPttOrGuestSwitch()
+        {
+            var root = new GameObject("SelfReplaySessionRoot");
+            try
+            {
+                var canvasGo = new GameObject("Canvas", typeof(Canvas));
+                canvasGo.transform.SetParent(root.transform, false);
+                var hud = canvasGo.AddComponent<LoketHudView>();
+                hud.BuildRuntimeUi(canvasGo.GetComponent<Canvas>());
+
+                var session = root.AddComponent<ShiftSessionController>();
+                session.SetProgressDataForTesting(new PlayerProgressData { hasCompletedOnboarding = true });
+                session.BindSceneDependencies(null, null, null, hud, Resources.LoadAll<TribeProfile>("Tribes"));
+
+                var mic = new TestMicForReplay();
+                var transcriber = new TestTranscriberForReplay();
+                session.Initialize(transcriber, mic);
+                session.StartNewShift(seed: 11);
+
+                // Before first attempt, self-replay and compare buttons must be disabled
+                Assert.IsFalse(hud.IsSelfReplayButtonInteractable);
+                Assert.IsFalse(hud.IsCompareVoicesButtonInteractable);
+
+                // Record a failing attempt on guest 1 (patience 3 -> 2, stays on same guest)
+                mic.NextPcm = ProsodyExtractorAndDtwTests.SynthesizePitchGlide(16000, 0.70f, 150f, 175f, 160f, amplitude: 0.25f);
+                transcriber.NextTranscript = "kata asal salah semua";
+                session.HandlePushToTalkPressed();
+                await session.HandlePushToTalkReleasedAsync();
+
+                Assert.IsTrue(hud.IsSelfReplayButtonInteractable);
+                Assert.IsTrue(hud.IsCompareVoicesButtonInteractable);
+                StringAssert.Contains("Pak Kepala Balai:", hud.EvaluationStampText);
+
+                // Triggering replay then PTT cancels replay cleanly without throwing
+                session.ReplaySelfRecording();
+                session.CompareReferenceAndSelf();
+                session.HandlePushToTalkPressed();
+                Assert.AreEqual(HudState.Recording, hud.CurrentState);
+
+                // Finish all 6 guests to verify ShiftReport highlight button appears
+                session.StartNewShift(seed: 19);
+                for (int g = 0; g < 6; g++)
+                {
+                    PhraseEntry activePhrase = session.CurrentPhrase;
+                    float[] refSamples = new float[activePhrase.referenceVoiceClip.samples];
+                    activePhrase.referenceVoiceClip.GetData(refSamples, 0);
+                    mic.NextPcm = refSamples;
+                    transcriber.NextTranscript = activePhrase.targetPhrase;
+                    session.HandlePushToTalkPressed();
+                    await session.HandlePushToTalkReleasedAsync();
+                }
+
+                Assert.IsTrue(hud.IsShiftReportVisible);
+                Assert.IsTrue(hud.IsReportHighlightButtonVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        private sealed class TestMicForReplay : IMicrophoneService
+        {
+            private readonly List<string> _devices = new List<string> { "Replay Test Mic" };
+            public float[] NextPcm = Array.Empty<float>();
+            public IReadOnlyList<string> AvailableDevices => _devices;
+            public string SelectedDevice { get; set; } = "Replay Test Mic";
+            public bool HasMicrophone => true;
+            public bool IsRecording { get; private set; }
+            public bool AutoVadEnabled { get; set; }
+            public event Action<float[]> OnAutoVadUtteranceCaptured;
+
+            public void RefreshDevices() { }
+            public bool TryBeginRecording(out string errorMessage) { IsRecording = true; errorMessage = string.Empty; return true; }
+            public bool TryEndRecordingAndGetPcm16k(out float[] pcm, out string errorMessage) { IsRecording = false; pcm = NextPcm; errorMessage = string.Empty; return true; }
+            public float[] EndRecordingAndGetPcm16k() { IsRecording = false; return NextPcm; }
+            public void FillLiveWaveformBars(float[] bars24) { }
+            public void TriggerVad(float[] pcm) => OnAutoVadUtteranceCaptured?.Invoke(pcm);
+        }
+
+        private sealed class TestTranscriberForReplay : ITranscriber
+        {
+            public string NextTranscript = string.Empty;
+            public bool IsReady => true;
+            public Task<string> TranscribeAsync(float[] pcm16kMono) => Task.FromResult(NextTranscript);
         }
     }
 }

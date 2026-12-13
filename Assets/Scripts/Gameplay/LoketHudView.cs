@@ -43,6 +43,8 @@ namespace LoketNusantara.Gameplay
         private Text _stampBannerText;
 
         private Button _replayExampleButton;
+        private Button _replaySelfButton;
+        private Button _compareVoicesButton;
         private GameObject _exampleBadgeObj;
         private Text _exampleBadgeText;
         private Button _pushToTalkButton;
@@ -76,6 +78,8 @@ namespace LoketNusantara.Gameplay
         private Text _reportRankText;
         private Text _reportDetailsText;
         private Button _reportPlayAgainButton;
+        private Button _reportPlayHighlightButton;
+        private Text _reportPlayHighlightLabel;
 
         private Transform _handbookListContainer;
         private Button _handbookCloseButton;
@@ -111,6 +115,9 @@ namespace LoketNusantara.Gameplay
 
         public Button PushToTalkButton => _pushToTalkButton;
         public Button ReplayExampleButton => _replayExampleButton;
+        public bool IsSelfReplayButtonInteractable => _replaySelfButton != null && _replaySelfButton.interactable;
+        public bool IsCompareVoicesButtonInteractable => _compareVoicesButton != null && _compareVoicesButton.interactable;
+        public bool IsReportHighlightButtonVisible => _reportPlayHighlightButton != null && _reportPlayHighlightButton.gameObject.activeSelf;
         public Button MainMenuReplayStoryButton => _mainMenuReplayStoryButton;
         public Transform SettingsModalTransform => _settingsModalPanel != null ? _settingsModalPanel.transform : null;
         public bool IsMainMenuRecheckMicVisible => _mainMenuRecheckMicButton != null && _mainMenuRecheckMicButton.gameObject.activeSelf;
@@ -127,6 +134,9 @@ namespace LoketNusantara.Gameplay
         public event Action OnOnboardingMicTestUp;
         public event Action OnKeyboardToggleOnboardingMicTestRequested;
         public event Action OnReplayExampleRequested;
+        public event Action OnReplaySelfRequested;
+        public event Action OnCompareVoicesRequested;
+        public event Action OnReportPlayHighlightRequested;
         public event Action OnPushToTalkDown;
         public event Action OnPushToTalkUp;
         public event Action OnKeyboardTogglePushToTalkRequested;
@@ -239,32 +249,32 @@ namespace LoketNusantara.Gameplay
             _stampBanner = CreatePanel(
                 "EvaluationStampBanner",
                 _hudPlayPanel.transform,
-                new Vector2(0.20f, 0.42f),
-                new Vector2(0.80f, 0.54f),
+                new Vector2(0.18f, 0.42f),
+                new Vector2(0.82f, 0.58f),
                 Vector2.zero,
                 Vector2.zero,
                 LoketTheme.StampPassGreen);
             _stampBannerImage = _stampBanner.GetComponent<Image>();
             AddBrassBorder(_stampBanner, 2.5f);
-            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 23, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            _stampBannerText = CreateLabel("StampText", _stampBanner.transform, "", 20, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             _stampBanner.SetActive(false);
 
             GameObject card = CreatePanel(
                 "ChallengeDeskCard",
                 _hudPlayPanel.transform,
                 new Vector2(0.14f, 0.03f),
-                new Vector2(0.86f, 0.32f),
+                new Vector2(0.86f, 0.33f),
                 Vector2.zero,
                 Vector2.zero,
                 LoketTheme.PanelDarkTeak);
             AddBrassBorder(card, 2f);
 
-            _challengeHeaderText = CreateLabel("Header", card.transform, "TIRUKAN LOGAT DAERAH", 20, TextAnchor.MiddleLeft, LoketTheme.AccentAgedBrass, new Vector2(0.03f, 0.80f), new Vector2(0.65f, 0.96f));
-            _stateStatusText = CreateLabel("StateStatus", card.transform, "Siap menerima suara", 19, TextAnchor.MiddleRight, LoketTheme.TextWarmIvory, new Vector2(0.65f, 0.80f), new Vector2(0.97f, 0.96f));
+            _challengeHeaderText = CreateLabel("Header", card.transform, "TIRUKAN LOGAT DAERAH", 20, TextAnchor.MiddleLeft, LoketTheme.AccentAgedBrass, new Vector2(0.03f, 0.82f), new Vector2(0.65f, 0.96f));
+            _stateStatusText = CreateLabel("StateStatus", card.transform, "Siap menerima suara", 18, TextAnchor.MiddleRight, LoketTheme.TextWarmIvory, new Vector2(0.65f, 0.82f), new Vector2(0.97f, 0.96f));
 
-            _challengePhraseText = CreateLabel("TargetPhrase", card.transform, "\"...\"", 28, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.04f, 0.46f), new Vector2(0.96f, 0.78f));
+            _challengePhraseText = CreateLabel("TargetPhrase", card.transform, "\"...\"", 27, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.04f, 0.52f), new Vector2(0.96f, 0.80f));
 
-            GameObject waveRow = CreatePanel("WaveformContainer", card.transform, new Vector2(0.18f, 0.30f), new Vector2(0.82f, 0.44f), Vector2.zero, Vector2.zero, Color.clear);
+            GameObject waveRow = CreatePanel("WaveformContainer", card.transform, new Vector2(0.18f, 0.40f), new Vector2(0.82f, 0.50f), Vector2.zero, Vector2.zero, Color.clear);
             for (int i = 0; i < _waveformBars.Length; i++)
             {
                 float x0 = i / (float)_waveformBars.Length;
@@ -274,7 +284,12 @@ namespace LoketNusantara.Gameplay
                 _waveformBarImages[i] = bar.GetComponent<Image>();
             }
 
-            _replayExampleButton = CreateAccessibleButton("BtnReplayExample", card.transform, "Dengar Contoh [Spasi]", new Vector2(0.04f, 0.06f), new Vector2(0.34f, 0.25f), false, () =>
+            _replaySelfButton = CreateAccessibleButton("BtnReplaySelf", card.transform, "Dengar Suaramu [R]", new Vector2(0.04f, 0.25f), new Vector2(0.48f, 0.38f), false, () => OnReplaySelfRequested?.Invoke());
+            _replaySelfButton.interactable = false;
+            _compareVoicesButton = CreateAccessibleButton("BtnCompareVoices", card.transform, "Asli vs Kamu [C]", new Vector2(0.52f, 0.25f), new Vector2(0.96f, 0.38f), false, () => OnCompareVoicesRequested?.Invoke());
+            _compareVoicesButton.interactable = false;
+
+            _replayExampleButton = CreateAccessibleButton("BtnReplayExample", card.transform, "Dengar Contoh [Spasi]", new Vector2(0.04f, 0.05f), new Vector2(0.34f, 0.22f), false, () =>
             {
                 if (!Input.GetKey(KeyCode.Space))
                 {
@@ -282,11 +297,11 @@ namespace LoketNusantara.Gameplay
                 }
             });
 
-            _exampleBadgeObj = CreatePanel("ExampleHonestyBadge", card.transform, new Vector2(0.35f, 0.08f), new Vector2(0.51f, 0.23f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
+            _exampleBadgeObj = CreatePanel("ExampleHonestyBadge", card.transform, new Vector2(0.35f, 0.07f), new Vector2(0.51f, 0.20f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
             AddBrassBorder(_exampleBadgeObj, 1f);
             _exampleBadgeText = CreateLabel("BadgeLabel", _exampleBadgeObj.transform, "[CONTOH AWAL]", 16, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, Vector2.zero, Vector2.one);
 
-            _pushToTalkButton = CreateAccessibleButton("BtnPushToTalk", card.transform, "Tahan [V] atau Klik Tahan untuk Bicara", new Vector2(0.53f, 0.06f), new Vector2(0.96f, 0.25f), true, () =>
+            _pushToTalkButton = CreateAccessibleButton("BtnPushToTalk", card.transform, "Tahan [V] atau Klik Tahan untuk Bicara", new Vector2(0.53f, 0.05f), new Vector2(0.96f, 0.22f), true, () =>
             {
                 if (_pointerHeldOnPtt)
                 {
@@ -505,13 +520,17 @@ namespace LoketNusantara.Gameplay
             _reportOverlayPanel = CreatePanel("ShiftReportOverlay", root, new Vector2(0.16f, 0.08f), new Vector2(0.84f, 0.92f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
             AddBrassBorder(_reportOverlayPanel, 3f);
 
-            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 31, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.96f));
-            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 24, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.74f), new Vector2(0.94f, 0.83f));
-            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 19, TextAnchor.UpperCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.20f), new Vector2(0.94f, 0.73f));
+            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 31, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.85f), new Vector2(0.95f, 0.96f));
+            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 24, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.76f), new Vector2(0.94f, 0.84f));
+            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 18, TextAnchor.UpperCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.26f), new Vector2(0.94f, 0.75f));
 
-            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.06f, 0.05f), new Vector2(0.36f, 0.16f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.38f, 0.05f), new Vector2(0.66f, 0.16f), false, () => OnOpenDialectHandbookRequested?.Invoke());
-            CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.68f, 0.05f), new Vector2(0.94f, 0.16f), false, () => OnReturnToMainMenuRequested?.Invoke());
+            _reportPlayHighlightButton = CreateAccessibleButton("BtnReportPlayHighlight", _reportOverlayPanel.transform, "Putar Momen Terkocak", new Vector2(0.20f, 0.17f), new Vector2(0.80f, 0.245f), false, () => OnReportPlayHighlightRequested?.Invoke());
+            _reportPlayHighlightLabel = _reportPlayHighlightButton.GetComponentInChildren<Text>();
+            _reportPlayHighlightButton.gameObject.SetActive(false);
+
+            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.06f, 0.04f), new Vector2(0.36f, 0.145f), true, () => OnStartShiftRequested?.Invoke());
+            CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.38f, 0.04f), new Vector2(0.66f, 0.145f), false, () => OnOpenDialectHandbookRequested?.Invoke());
+            CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.68f, 0.04f), new Vector2(0.94f, 0.145f), false, () => OnReturnToMainMenuRequested?.Invoke());
 
             _reportOverlayPanel.SetActive(false);
         }
@@ -1110,7 +1129,32 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        public void ShowEvaluationStamp(AccentEvaluationResult result)
+        public void SetSelfReplayAvailable(bool available)
+        {
+            if (_replaySelfButton != null)
+            {
+                _replaySelfButton.interactable = available;
+            }
+            if (_compareVoicesButton != null)
+            {
+                _compareVoicesButton.interactable = available && _currentBoundPhraseHasClip;
+            }
+        }
+
+        public void SetReportHighlightAvailable(bool available, string caption = null)
+        {
+            if (_reportPlayHighlightButton == null)
+            {
+                return;
+            }
+            _reportPlayHighlightButton.gameObject.SetActive(available);
+            if (_reportPlayHighlightLabel != null && !string.IsNullOrWhiteSpace(caption))
+            {
+                _reportPlayHighlightLabel.text = caption;
+            }
+        }
+
+        public void ShowEvaluationStamp(AccentEvaluationResult result, string roastComment = null)
         {
             if (_stampBanner == null)
             {
@@ -1127,16 +1171,17 @@ namespace LoketNusantara.Gameplay
 
             int wordPct = Mathf.RoundToInt(result.TextSimilarity * 100f);
             int prosodyPct = Mathf.RoundToInt(result.ProsodySimilarity * 100f);
+            string roastLine = string.IsNullOrWhiteSpace(roastComment) ? string.Empty : $"\n{roastComment}";
 
             if (result.Passed)
             {
                 _stampBannerImage.color = LoketTheme.StampPassGreen;
-                _stampBannerText.text = $"BERKAS DISAHKAN (Kemiripan {result.FinalScore}%)\nKata: {wordPct}% | Cengkok: {prosodyPct}%";
+                _stampBannerText.text = $"BERKAS DISAHKAN (Kemiripan {result.FinalScore}%)\nKata: {wordPct}% | Cengkok: {prosodyPct}%{roastLine}";
             }
             else
             {
                 _stampBannerImage.color = LoketTheme.StampFailRed;
-                _stampBannerText.text = $"ULANGI LAGI (Kemiripan {result.FinalScore}%: {result.FeedbackMessageId})\nKata: {wordPct}% | Cengkok: {prosodyPct}%";
+                _stampBannerText.text = $"ULANGI LAGI (Kemiripan {result.FinalScore}%: {result.FeedbackMessageId})\nKata: {wordPct}% | Cengkok: {prosodyPct}%{roastLine}";
             }
         }
 

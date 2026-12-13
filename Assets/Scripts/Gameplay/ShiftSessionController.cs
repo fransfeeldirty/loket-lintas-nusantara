@@ -24,6 +24,7 @@ namespace LoketNusantara.Gameplay
 
         private readonly ShiftDeckManager _deckManager = new ShiftDeckManager();
         private readonly StoryOnboardingController _onboarding = new StoryOnboardingController();
+        private readonly PlayerVoiceReplayBuffer _voiceReplayBuffer = new PlayerVoiceReplayBuffer();
         private readonly float[] _waveformLevels = new float[24];
 
         private ITranscriber _transcriber;
@@ -32,6 +33,8 @@ namespace LoketNusantara.Gameplay
         private ShiftScoreCalculator _scoreCalculator;
         private PlayerProgressData _progressData;
         private AudioSource _previewAudioSource;
+        private AudioSource _playerReplayAudioSource;
+        private Coroutine _compareRoutine;
         private List<ShiftGuestAssignment> _activeQueue = new List<ShiftGuestAssignment>();
 
         private int _currentGuestIndex = -1;
@@ -137,6 +140,8 @@ namespace LoketNusantara.Gameplay
 
         private void OnDestroy()
         {
+            StopVoiceComparisonAndReplay();
+            _voiceReplayBuffer.Dispose();
             if (_micService != null)
             {
                 _micService.OnAutoVadUtteranceCaptured -= HandleAutoVadCaptured;
@@ -162,6 +167,9 @@ namespace LoketNusantara.Gameplay
             hudView.OnOnboardingMicTestUp += HandleOnboardingMicTestUp;
             hudView.OnKeyboardToggleOnboardingMicTestRequested += HandleKeyboardToggleOnboardingMicTest;
             hudView.OnReplayExampleRequested += ReplayReferenceExample;
+            hudView.OnReplaySelfRequested += ReplaySelfRecording;
+            hudView.OnCompareVoicesRequested += CompareReferenceAndSelf;
+            hudView.OnReportPlayHighlightRequested += PlayShiftHighlight;
             hudView.OnPushToTalkDown += HandlePushToTalkPressed;
             hudView.OnPushToTalkUp += () => _ = HandlePushToTalkReleasedAsync();
             hudView.OnKeyboardTogglePushToTalkRequested += HandleKeyboardTogglePushToTalk;
@@ -348,6 +356,8 @@ namespace LoketNusantara.Gameplay
         {
             StopAllCoroutines();
             StopPreviewAudio();
+            StopVoiceComparisonAndReplay();
+            _voiceReplayBuffer.ResetShift();
             _shiftGenerationId++;
             _isTransitioningGuest = false;
             _isEvaluating = false;
@@ -396,6 +406,7 @@ namespace LoketNusantara.Gameplay
         {
             StopAllCoroutines();
             StopPreviewAudio();
+            StopVoiceComparisonAndReplay();
             _shiftGenerationId++;
             _isShiftActive = false;
             _isTransitioningGuest = false;
@@ -423,6 +434,11 @@ namespace LoketNusantara.Gameplay
             if (hudView == null)
             {
                 return;
+            }
+
+            if (!hudView.IsSettingsVisible)
+            {
+                StopVoiceComparisonAndReplay();
             }
 
             if (!hudView.IsSettingsVisible && _micService != null && _micService.IsRecording)
@@ -468,6 +484,8 @@ namespace LoketNusantara.Gameplay
                 return;
             }
 
+            StopVoiceComparisonAndReplay();
+
             PhraseEntry phrase = CurrentPhrase;
             if (phrase != null && phrase.referenceVoiceClip != null && npcActor != null)
             {
@@ -477,6 +495,130 @@ namespace LoketNusantara.Gameplay
                     hudView.SetNpcSubtitle(CurrentTribe.npcDisplayName, phrase.targetPhrase);
                 }
             }
+        }
+
+        public void ReplaySelfRecording()
+        {
+            if (!_isShiftActive || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            {
+                return;
+            }
+
+            StopVoiceComparisonAndReplay();
+            if (npcActor != null)
+            {
+                npcActor.StopVoiceAndReturnToIdle();
+            }
+
+            AudioClip clip = _voiceReplayBuffer.GetOrCreateCurrentGuestClip();
+            PlayReplayClip(clip);
+            if (hudView != null)
+            {
+                hudView.SetHudState(HudState.Ready, "Memutar: Suaramu sendiri...");
+            }
+        }
+
+        public void CompareReferenceAndSelf()
+        {
+            if (!_isShiftActive || _isEvaluating || (_micService != null && _micService.IsRecording) || !_voiceReplayBuffer.HasCurrentGuestClip)
+            {
+                return;
+            }
+
+            PhraseEntry phrase = CurrentPhrase;
+            AudioClip selfClip = _voiceReplayBuffer.GetOrCreateCurrentGuestClip();
+            if (phrase == null || phrase.referenceVoiceClip == null || selfClip == null)
+            {
+                return;
+            }
+
+            StopVoiceComparisonAndReplay();
+            if (Application.isPlaying && gameObject.activeInHierarchy)
+            {
+                _compareRoutine = StartCoroutine(CompareReferenceAndSelfCoroutine(phrase, selfClip, _shiftGenerationId));
+            }
+            else if (hudView != null)
+            {
+                hudView.SetHudState(HudState.Ready, "Memutar perbandingan: Suara Asli -> Suaramu");
+            }
+        }
+
+        private IEnumerator CompareReferenceAndSelfCoroutine(PhraseEntry phrase, AudioClip selfClip, int generation)
+        {
+            if (hudView != null)
+            {
+                hudView.SetHudState(HudState.Ready, "Memutar: Suara Asli...");
+            }
+            if (npcActor != null)
+            {
+                npcActor.PlayVoiceClip(phrase.referenceVoiceClip, "TalkGesture");
+            }
+            else
+            {
+                PlayReplayClip(phrase.referenceVoiceClip);
+            }
+
+            yield return new WaitForSeconds(Mathf.Max(0.4f, phrase.referenceVoiceClip.length) + 0.35f);
+
+            if (!_isShiftActive || generation != _shiftGenerationId)
+            {
+                _compareRoutine = null;
+                yield break;
+            }
+
+            if (hudView != null)
+            {
+                hudView.SetHudState(HudState.Ready, "Memutar: Suaramu sendiri...");
+            }
+            PlayReplayClip(selfClip);
+
+            yield return new WaitForSeconds(Mathf.Max(0.3f, selfClip.length) + 0.1f);
+            if (_isShiftActive && generation == _shiftGenerationId && hudView != null && !_isEvaluating)
+            {
+                hudView.SetHudState(HudState.Ready);
+            }
+            _compareRoutine = null;
+        }
+
+        public void PlayShiftHighlight()
+        {
+            if (!_voiceReplayBuffer.HasHighlightClip)
+            {
+                return;
+            }
+            StopPreviewAudio();
+            StopVoiceComparisonAndReplay();
+            PlayReplayClip(_voiceReplayBuffer.GetOrCreateHighlightClip());
+        }
+
+        public void StopVoiceComparisonAndReplay()
+        {
+            if (_compareRoutine != null)
+            {
+                StopCoroutine(_compareRoutine);
+                _compareRoutine = null;
+            }
+            if (_playerReplayAudioSource != null && _playerReplayAudioSource.isPlaying)
+            {
+                _playerReplayAudioSource.Stop();
+            }
+        }
+
+        private void PlayReplayClip(AudioClip clip)
+        {
+            if (clip == null || !Application.isPlaying)
+            {
+                return;
+            }
+            if (_playerReplayAudioSource == null)
+            {
+                _playerReplayAudioSource = gameObject.AddComponent<AudioSource>();
+                _playerReplayAudioSource.playOnAwake = false;
+                _playerReplayAudioSource.spatialBlend = 0f;
+            }
+            _playerReplayAudioSource.Stop();
+            _playerReplayAudioSource.clip = clip;
+            _playerReplayAudioSource.Play();
         }
 
         public void HandlePushToTalkPressed()
@@ -498,6 +640,7 @@ namespace LoketNusantara.Gameplay
             {
                 npcActor.StopVoiceAndReturnToIdle();
             }
+            StopVoiceComparisonAndReplay();
             if (hudView != null)
             {
                 hudView.HideEvaluationStamp();
@@ -590,9 +733,22 @@ namespace LoketNusantara.Gameplay
 
             _isEvaluating = false;
 
+            string roastComment = null;
+            if (result.Status != EvaluationStatus.TooQuietOrShort)
+            {
+                _voiceReplayBuffer.RecordAttempt(pcm, tribe.tribeDisplayName, result.FinalScore, result.Passed);
+                roastComment = PlayerVoiceReplayBuffer.BuildRoastComment(
+                    result.FinalScore,
+                    result.TextSimilarity,
+                    result.ProsodySimilarity,
+                    tribe.tribeDisplayName,
+                    result.Passed);
+            }
+
             if (hudView != null)
             {
-                hudView.ShowEvaluationStamp(result);
+                hudView.ShowEvaluationStamp(result, roastComment);
+                hudView.SetSelfReplayAvailable(_voiceReplayBuffer.HasCurrentGuestClip);
             }
 
             if (result.Status == EvaluationStatus.TooQuietOrShort)
@@ -740,6 +896,7 @@ namespace LoketNusantara.Gameplay
                 if (hudView != null)
                 {
                     hudView.ShowShiftReport(report, newRecords);
+                    hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
                 }
                 return;
             }
@@ -773,9 +930,13 @@ namespace LoketNusantara.Gameplay
                 if (hudView != null)
                 {
                     hudView.ShowShiftReport(report, newRecords);
+                    hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
                 }
                 return;
             }
+
+            StopVoiceComparisonAndReplay();
+            _voiceReplayBuffer.ClearCurrentGuest();
 
             ShiftGuestAssignment current = _activeQueue[_currentGuestIndex];
             if (roomStage != null)
@@ -787,6 +948,7 @@ namespace LoketNusantara.Gameplay
             if (hudView != null)
             {
                 hudView.HideEvaluationStamp();
+                hudView.SetSelfReplayAvailable(false);
                 hudView.BindChallenge(
                     current.Tribe,
                     current.Phrase,
@@ -1050,6 +1212,14 @@ namespace LoketNusantara.Gameplay
             if (Input.GetKeyDown(KeyCode.Space))
             {
                 ReplayReferenceExample();
+            }
+            else if (Input.GetKeyDown(KeyCode.R))
+            {
+                ReplaySelfRecording();
+            }
+            else if (Input.GetKeyDown(KeyCode.C))
+            {
+                CompareReferenceAndSelf();
             }
 
             if (Input.GetKeyDown(KeyCode.V))
