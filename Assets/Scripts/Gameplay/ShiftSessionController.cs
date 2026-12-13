@@ -128,6 +128,13 @@ namespace LoketNusantara.Gameplay
                 {
                     hudView.SetHudState(HudState.LoadingModel, "Memuat model suara Bahasa Indonesia...");
                 }
+
+                string firstLaunchVideo = ResolveIntroVideoPath(Application.streamingAssetsPath);
+                if (ShouldPlayFirstLaunchIntroOnStart(Application.isPlaying, _progressData.hasCompletedOnboarding, firstLaunchVideo) && hudView != null)
+                {
+                    BeginIntroVideoPlayback(firstLaunchVideo);
+                }
+
                 await whisperTranscriber.EnsureLoadedAsync();
                 if (hudView != null)
                 {
@@ -205,6 +212,14 @@ namespace LoketNusantara.Gameplay
             }
 
             StartNewShift();
+        }
+
+        public static bool ShouldPlayFirstLaunchIntroOnStart(
+            bool isPlaying,
+            bool hasCompletedOnboarding,
+            string introVideoPath)
+        {
+            return isPlaying && !hasCompletedOnboarding && !string.IsNullOrEmpty(introVideoPath);
         }
 
         public static string ResolveIntroVideoPath(string streamingAssetsRoot)
@@ -315,6 +330,16 @@ namespace LoketNusantara.Gameplay
             }
 
             StopIntroVideoPlayback();
+            if (_progressData == null)
+            {
+                _progressData = LocalProgressStore.Load();
+            }
+            _progressData.hasCompletedOnboarding = true;
+            if (Application.isPlaying)
+            {
+                LocalProgressStore.Save(null, _progressData);
+            }
+
             _onboarding.BeginMicCheckOnly();
             if (hudView != null)
             {

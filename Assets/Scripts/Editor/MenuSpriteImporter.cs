@@ -11,6 +11,8 @@ namespace LoketNusantara.Editor
         public const string TargetResourcesFolder = "Assets/Resources/UI/MainMenu";
         public const string DefaultGameplaySourceFolder = @"D:\LoketNusantara_Assets\LoketNusantara_GameplaySprites";
         public const string TargetGameplayResourcesFolder = "Assets/Resources/UI/GameplayHUD";
+        public const string DefaultReportSourceFolder = @"D:\LoketNusantara_Assets\LoketNusantara_ReportSprites";
+        public const string TargetReportResourcesFolder = "Assets/Resources/UI/ShiftReport";
 
         [MenuItem("Tools/Loket Nusantara/6. Import Custom Main Menu Sprites")]
         public static void RunMenuImport()
@@ -26,11 +28,19 @@ namespace LoketNusantara.Editor
             Debug.Log($"[MenuSpriteImporter] Imported {count} custom gameplay HUD sprites into {TargetGameplayResourcesFolder}");
         }
 
+        [MenuItem("Tools/Loket Nusantara/8. Import Custom Shift Report Sprites")]
+        public static void RunReportSpritesImport()
+        {
+            int count = ImportFromFolder(DefaultReportSourceFolder, TargetReportResourcesFolder);
+            Debug.Log($"[MenuSpriteImporter] Imported {count} custom shift report sprites into {TargetReportResourcesFolder}");
+        }
+
         public static void RunBatchImport()
         {
             int menuCount = ImportFromFolder(DefaultSourceFolder, TargetResourcesFolder);
             int hudCount = ImportFromFolder(DefaultGameplaySourceFolder, TargetGameplayResourcesFolder);
-            Debug.Log($"[MenuSpriteImporter] Batch imported {menuCount} menu sprites and {hudCount} gameplay HUD sprites.");
+            int reportCount = ImportFromFolder(DefaultReportSourceFolder, TargetReportResourcesFolder);
+            Debug.Log($"[MenuSpriteImporter] Batch imported {menuCount} menu sprites, {hudCount} gameplay HUD sprites, and {reportCount} shift report sprites.");
         }
 
         public static int ImportFromFolder(string sourceFolder, string targetResourcesFolder = TargetResourcesFolder)

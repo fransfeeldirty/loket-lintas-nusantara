@@ -87,6 +87,15 @@ namespace LoketNusantara.Gameplay
         private Button _reportPlayAgainButton;
         private Button _reportPlayHighlightButton;
         private Text _reportPlayHighlightLabel;
+        private Image _reportPanelImage;
+        private Sprite _reportPanelPassSprite;
+        private Sprite _reportPanelFiredSprite;
+        private Image _pakBalaiPortraitImage;
+        private Sprite _pakBalaiPassSprite;
+        private Sprite _pakBalaiFiredSprite;
+        private Image _reportDecisionStampImage;
+        private Sprite _reportStampLulusSprite;
+        private Sprite _reportStampDipecatSprite;
 
         private Transform _handbookListContainer;
         private Button _handbookCloseButton;
@@ -104,6 +113,7 @@ namespace LoketNusantara.Gameplay
 
         public bool HasCustomMainMenuSprites { get; private set; }
         public bool HasCustomGameplayHudSprites { get; private set; }
+        public bool HasCustomReportSprites { get; private set; }
         public HudState CurrentState { get; private set; } = HudState.Ready;
         public bool IsMainMenuVisible => _mainMenuPanel != null && _mainMenuPanel.activeSelf;
         public bool IsGameplayHudVisible => _hudPlayPanel != null && _hudPlayPanel.activeSelf;
@@ -708,22 +718,132 @@ namespace LoketNusantara.Gameplay
 
         private void BuildReportLayer(Transform root)
         {
-            _reportOverlayPanel = CreatePanel("ShiftReportOverlay", root, new Vector2(0.16f, 0.08f), new Vector2(0.84f, 0.92f), Vector2.zero, Vector2.zero, LoketTheme.PanelSolidTeak);
-            AddBrassBorder(_reportOverlayPanel, 3f);
+            _reportPanelPassSprite = Resources.Load<Sprite>("UI/ShiftReport/ReportPanel_Pass");
+            _reportPanelFiredSprite = Resources.Load<Sprite>("UI/ShiftReport/ReportPanel_Fired");
+            _pakBalaiPassSprite = Resources.Load<Sprite>("UI/ShiftReport/PakBalai_Portrait_Pass");
+            _pakBalaiFiredSprite = Resources.Load<Sprite>("UI/ShiftReport/PakBalai_Portrait_Fired");
+            _reportStampLulusSprite = Resources.Load<Sprite>("UI/ShiftReport/ReportStamp_Lulus");
+            _reportStampDipecatSprite = Resources.Load<Sprite>("UI/ShiftReport/ReportStamp_Dipecat");
 
-            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 31, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.85f), new Vector2(0.95f, 0.96f));
-            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 24, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.76f), new Vector2(0.94f, 0.84f));
-            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 18, TextAnchor.UpperCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.26f), new Vector2(0.94f, 0.75f));
+            _reportOverlayPanel = CreatePanel(
+                "ShiftReportOverlay",
+                root,
+                new Vector2(0.10f, 0.08f),
+                new Vector2(0.90f, 0.92f),
+                Vector2.zero,
+                Vector2.zero,
+                _reportPanelPassSprite != null ? Color.white : LoketTheme.PanelSolidTeak);
+            _reportPanelImage = _reportOverlayPanel.GetComponent<Image>();
+            if (_reportPanelPassSprite != null)
+            {
+                _reportPanelImage.sprite = _reportPanelPassSprite;
+                _reportPanelImage.type = Image.Type.Simple;
+            }
+            else
+            {
+                AddBrassBorder(_reportOverlayPanel, 3f);
+            }
 
-            _reportPlayHighlightButton = CreateAccessibleButton("BtnReportPlayHighlight", _reportOverlayPanel.transform, "Putar Momen Terkocak", new Vector2(0.20f, 0.17f), new Vector2(0.80f, 0.245f), false, () => OnReportPlayHighlightRequested?.Invoke());
+            GameObject portraitGo = CreatePanel("PakBalaiPortrait", _reportOverlayPanel.transform, new Vector2(0.03f, 0.19f), new Vector2(0.35f, 0.87f), Vector2.zero, Vector2.zero, _pakBalaiPassSprite != null ? Color.white : Color.clear);
+            _pakBalaiPortraitImage = portraitGo.GetComponent<Image>();
+            _pakBalaiPortraitImage.preserveAspect = true;
+            _pakBalaiPortraitImage.raycastTarget = false;
+            if (_pakBalaiPassSprite != null)
+            {
+                _pakBalaiPortraitImage.sprite = _pakBalaiPassSprite;
+            }
+
+            GameObject stampGo = CreatePanel("ReportDecisionStamp", _reportOverlayPanel.transform, new Vector2(0.05f, 0.05f), new Vector2(0.33f, 0.16f), Vector2.zero, Vector2.zero, _reportStampLulusSprite != null ? Color.white : Color.clear);
+            _reportDecisionStampImage = stampGo.GetComponent<Image>();
+            _reportDecisionStampImage.preserveAspect = true;
+            _reportDecisionStampImage.raycastTarget = false;
+            if (_reportStampLulusSprite != null)
+            {
+                _reportDecisionStampImage.sprite = _reportStampLulusSprite;
+            }
+
+            _reportTitleText = CreateLabel("ReportTitle", _reportOverlayPanel.transform, "RAPOR EVALUASI PEGAWAI LOKET", 27, TextAnchor.MiddleLeft, LoketTheme.AccentAgedBrass, new Vector2(0.38f, 0.84f), new Vector2(0.96f, 0.94f));
+            _reportTitleText.resizeTextForBestFit = true;
+            _reportTitleText.resizeTextMinSize = 18;
+            _reportTitleText.resizeTextMaxSize = 27;
+
+            _reportRankText = CreateLabel("ReportRank", _reportOverlayPanel.transform, "", 21, TextAnchor.MiddleLeft, LoketTheme.TextWarmIvory, new Vector2(0.38f, 0.77f), new Vector2(0.96f, 0.835f));
+            _reportDetailsText = CreateLabel("ReportDetails", _reportOverlayPanel.transform, "", 18, TextAnchor.UpperLeft, LoketTheme.TextWarmIvory, new Vector2(0.38f, 0.27f), new Vector2(0.96f, 0.75f));
+
+            _reportPlayHighlightButton = CreateAccessibleButton("BtnReportPlayHighlight", _reportOverlayPanel.transform, "Putar Momen Terkocak", new Vector2(0.38f, 0.18f), new Vector2(0.96f, 0.255f), false, () => OnReportPlayHighlightRequested?.Invoke());
             _reportPlayHighlightLabel = _reportPlayHighlightButton.GetComponentInChildren<Text>();
             _reportPlayHighlightButton.gameObject.SetActive(false);
 
-            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.06f, 0.04f), new Vector2(0.36f, 0.145f), true, () => OnStartShiftRequested?.Invoke());
-            CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.38f, 0.04f), new Vector2(0.66f, 0.145f), false, () => OnOpenDialectHandbookRequested?.Invoke());
-            CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.68f, 0.04f), new Vector2(0.94f, 0.145f), false, () => OnReturnToMainMenuRequested?.Invoke());
+            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.38f, 0.05f), new Vector2(0.57f, 0.15f), true, () => OnStartShiftRequested?.Invoke());
+            Button reportHandbookBtn = CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.585f, 0.05f), new Vector2(0.775f, 0.15f), false, () => OnOpenDialectHandbookRequested?.Invoke());
+            Button backMenuBtn = CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.79f, 0.05f), new Vector2(0.96f, 0.15f), false, () => OnReturnToMainMenuRequested?.Invoke());
+
+            Color darkInk = new Color(0.102f, 0.078f, 0.063f, 1f);
+            bool reportApplied = _reportPanelPassSprite != null && _reportPanelFiredSprite != null
+                && _pakBalaiPassSprite != null && _pakBalaiFiredSprite != null
+                && _reportStampLulusSprite != null && _reportStampDipecatSprite != null;
+            reportApplied &= ApplyCustomButtonSpritesFromFolder(_reportPlayHighlightButton, "UI/ShiftReport", "BtnReportPlayHighlight", LoketTheme.TextWarmIvory, new Vector2(0.07f, 0.08f), new Vector2(0.95f, 0.92f), 17);
+            reportApplied &= ApplyCustomButtonSpritesFromFolder(_reportPlayAgainButton, "UI/ShiftReport", "BtnPlayAgain", darkInk, new Vector2(0.16f, 0.08f), new Vector2(0.95f, 0.92f), 16);
+            reportApplied &= ApplyCustomButtonSpritesFromFolder(reportHandbookBtn, "UI/ShiftReport", "BtnReportHandbook", darkInk, new Vector2(0.16f, 0.08f), new Vector2(0.95f, 0.92f), 16);
+            reportApplied &= ApplyCustomButtonSpritesFromFolder(backMenuBtn, "UI/ShiftReport", "BtnBackMenu", LoketTheme.TextWarmIvory, new Vector2(0.16f, 0.08f), new Vector2(0.95f, 0.92f), 16);
+            HasCustomReportSprites = reportApplied;
 
             _reportOverlayPanel.SetActive(false);
+        }
+
+        private static bool ApplyCustomButtonSpritesFromFolder(
+            Button button,
+            string resourceFolder,
+            string spritePrefix,
+            Color labelColor,
+            Vector2 labelAnchorMin,
+            Vector2 labelAnchorMax,
+            int fontSize)
+        {
+            if (button == null)
+            {
+                return false;
+            }
+
+            Sprite normal = Resources.Load<Sprite>($"{resourceFolder}/{spritePrefix}_Normal");
+            Sprite hover = Resources.Load<Sprite>($"{resourceFolder}/{spritePrefix}_Hover");
+            Sprite pressed = Resources.Load<Sprite>($"{resourceFolder}/{spritePrefix}_Pressed");
+            if (normal == null || hover == null || pressed == null)
+            {
+                return false;
+            }
+
+            Image img = button.GetComponent<Image>();
+            if (img != null)
+            {
+                img.sprite = normal;
+                img.type = Image.Type.Simple;
+                img.color = Color.white;
+            }
+
+            button.transition = Selectable.Transition.SpriteSwap;
+            button.spriteState = new SpriteState
+            {
+                highlightedSprite = hover,
+                pressedSprite = pressed,
+                selectedSprite = hover,
+                disabledSprite = normal
+            };
+
+            Text label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.color = labelColor;
+                RectTransform labelRt = label.rectTransform;
+                labelRt.anchorMin = labelAnchorMin;
+                labelRt.anchorMax = labelAnchorMax;
+                label.fontSize = fontSize;
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 12;
+                label.resizeTextMaxSize = fontSize;
+            }
+
+            return true;
         }
 
         private void BuildSettingsModalLayer(Transform root)
@@ -1465,6 +1585,35 @@ namespace LoketNusantara.Gameplay
             {
                 _reportPlayHighlightButton.gameObject.SetActive(false);
             }
+
+            if (_reportPanelImage != null)
+            {
+                Sprite panelSprite = report.IsFired ? _reportPanelFiredSprite : _reportPanelPassSprite;
+                if (panelSprite != null)
+                {
+                    _reportPanelImage.sprite = panelSprite;
+                    _reportPanelImage.color = Color.white;
+                }
+                else
+                {
+                    _reportPanelImage.color = LoketTheme.PanelSolidTeak;
+                }
+            }
+
+            if (_pakBalaiPortraitImage != null)
+            {
+                Sprite portraitSprite = report.IsFired ? _pakBalaiFiredSprite : _pakBalaiPassSprite;
+                _pakBalaiPortraitImage.sprite = portraitSprite;
+                _pakBalaiPortraitImage.color = portraitSprite != null ? Color.white : Color.clear;
+            }
+
+            if (_reportDecisionStampImage != null)
+            {
+                Sprite stampSprite = report.IsFired ? _reportStampDipecatSprite : _reportStampLulusSprite;
+                _reportDecisionStampImage.sprite = stampSprite;
+                _reportDecisionStampImage.color = stampSprite != null ? Color.white : Color.clear;
+            }
+
             _reportOverlayPanel.SetActive(true);
             _reportTitleText.text = string.IsNullOrWhiteSpace(report.SkHeadline)
                 ? "RAPOR EVALUASI PEGAWAI LOKET"
