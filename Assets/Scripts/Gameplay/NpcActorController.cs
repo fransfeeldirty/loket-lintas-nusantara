@@ -3,25 +3,72 @@ using UnityEngine;
 
 namespace LoketNusantara.Gameplay
 {
+    public enum NpcExpression
+    {
+        Neutral,
+        Smile,
+        Frown,
+        Surprised
+    }
+
     public sealed class NpcActorController : MonoBehaviour
     {
+        private const float BlinkCloseSeconds = 0.06f;
+        private const float BlinkOpenSeconds = 0.08f;
+        private const float BlinkTotalSeconds = BlinkCloseSeconds + BlinkOpenSeconds;
+
         private GameObject _npcInstance;
         private Animator _animator;
         private AudioSource _voiceSource;
         private SkinnedMeshRenderer _skinnedMesh;
+
         private int _mouthOpenIndex = -1;
+        private int _blinkIndex = -1;
+        private int _smileIndex = -1;
+        private int _frownIndex = -1;
+        private int _surprisedIndex = -1;
+
         private float _currentMouthWeight;
+        private float _currentBlinkWeight;
+        private float _currentSmileWeight;
+        private float _currentFrownWeight;
+        private float _currentSurprisedWeight;
+
+        private NpcExpression _targetExpression = NpcExpression.Neutral;
+        private float _expressionHoldRemaining;
+        private NpcExpression _followUpExpression = NpcExpression.Neutral;
+        private float _followUpHoldSeconds;
+
+        private float _nextBlinkCountdown = 3.2f;
+        private float _blinkElapsed = -1f;
+
         private bool _wasVoicePlaying;
         private readonly float[] _audioSampleWindow = new float[256];
 
         public GameObject CurrentNpcInstance => _npcInstance;
         public bool IsSpeaking => _voiceSource != null && _voiceSource.isPlaying;
         public string LastPlayedAnimationState { get; private set; } = "SitIdle";
+        public NpcExpression CurrentExpression => _targetExpression;
+        public bool HasExpressionBlendShapes => _blinkIndex >= 0 || _smileIndex >= 0 || _frownIndex >= 0 || _surprisedIndex >= 0;
+        public float CurrentBlinkWeight => _currentBlinkWeight;
+        public float CurrentSmileWeight => _currentSmileWeight;
+        public float CurrentFrownWeight => _currentFrownWeight;
+        public float CurrentSurprisedWeight => _currentSurprisedWeight;
 
         public void BindNpcInstance(GameObject npcInstance)
         {
             _npcInstance = npcInstance;
             _currentMouthWeight = 0f;
+            _currentBlinkWeight = 0f;
+            _currentSmileWeight = 0f;
+            _currentFrownWeight = 0f;
+            _currentSurprisedWeight = 0f;
+            _targetExpression = NpcExpression.Neutral;
+            _expressionHoldRemaining = 0f;
+            _followUpExpression = NpcExpression.Neutral;
+            _followUpHoldSeconds = 0f;
+            _nextBlinkCountdown = Random.Range(2.8f, 5.0f);
+            _blinkElapsed = -1f;
             _wasVoicePlaying = false;
             LastPlayedAnimationState = "SitIdle";
 
@@ -31,6 +78,10 @@ namespace LoketNusantara.Gameplay
                 _voiceSource = null;
                 _skinnedMesh = null;
                 _mouthOpenIndex = -1;
+                _blinkIndex = -1;
+                _smileIndex = -1;
+                _frownIndex = -1;
+                _surprisedIndex = -1;
                 return;
             }
 
@@ -43,9 +94,14 @@ namespace LoketNusantara.Gameplay
             }
 
             _skinnedMesh = _npcInstance.GetComponentInChildren<SkinnedMeshRenderer>();
-            _mouthOpenIndex = (_skinnedMesh != null && _skinnedMesh.sharedMesh != null)
-                ? _skinnedMesh.sharedMesh.GetBlendShapeIndex("MouthOpen")
-                : -1;
+            Mesh mesh = _skinnedMesh != null ? _skinnedMesh.sharedMesh : null;
+            _mouthOpenIndex = mesh != null ? mesh.GetBlendShapeIndex("MouthOpen") : -1;
+            _blinkIndex = mesh != null ? mesh.GetBlendShapeIndex("Blink") : -1;
+            _smileIndex = mesh != null ? mesh.GetBlendShapeIndex("Smile") : -1;
+            _frownIndex = mesh != null ? mesh.GetBlendShapeIndex("Frown") : -1;
+            _surprisedIndex = mesh != null ? mesh.GetBlendShapeIndex("Surprised") : -1;
+
+            ApplyAllFacialBlendShapes();
         }
 
         public void ClearCurrentNpc()
@@ -62,6 +118,43 @@ namespace LoketNusantara.Gameplay
                 }
             }
             BindNpcInstance(null);
+        }
+
+        public void SetExpression(
+            NpcExpression expression,
+            float holdSeconds = 2.5f,
+            NpcExpression followUp = NpcExpression.Neutral,
+            float followUpHoldSeconds = 2.0f)
+        {
+            _targetExpression = expression;
+            _expressionHoldRemaining = expression == NpcExpression.Neutral ? 0f : Mathf.Max(0.1f, holdSeconds);
+            _followUpExpression = expression == NpcExpression.Neutral ? NpcExpression.Neutral : followUp;
+            _followUpHoldSeconds = followUp == NpcExpression.Neutral ? 0f : Mathf.Max(0.1f, followUpHoldSeconds);
+        }
+
+        public void SetReactionForEvaluation(int finalScore, bool passed, bool spIssued)
+        {
+            if (passed)
+            {
+                if (finalScore >= 92)
+                {
+                    SetExpression(NpcExpression.Surprised, 0.40f, NpcExpression.Smile, 2.6f);
+                }
+                else
+                {
+                    SetExpression(NpcExpression.Smile, 2.5f);
+                }
+                return;
+            }
+
+            if (spIssued || finalScore < 40)
+            {
+                SetExpression(NpcExpression.Surprised, 0.35f, NpcExpression.Frown, 2.6f);
+            }
+            else
+            {
+                SetExpression(NpcExpression.Frown, 2.2f);
+            }
         }
 
         public void PlayAnimationState(string stateName)
@@ -211,27 +304,128 @@ namespace LoketNusantara.Gameplay
             return Mathf.Lerp(currentWeight, target, 1f - Mathf.Exp(-speed * Mathf.Max(0f, dt)));
         }
 
+        public void StepFacialAnimation(float dt)
+        {
+            float safeDt = Mathf.Max(0f, dt);
+
+            if (_targetExpression != NpcExpression.Neutral && _expressionHoldRemaining > 0f)
+            {
+                _expressionHoldRemaining -= safeDt;
+                if (_expressionHoldRemaining <= 0f)
+                {
+                    if (_followUpExpression != NpcExpression.Neutral)
+                    {
+                        _targetExpression = _followUpExpression;
+                        _expressionHoldRemaining = _followUpHoldSeconds;
+                        _followUpExpression = NpcExpression.Neutral;
+                        _followUpHoldSeconds = 0f;
+                    }
+                    else
+                    {
+                        _targetExpression = NpcExpression.Neutral;
+                        _expressionHoldRemaining = 0f;
+                    }
+                }
+            }
+
+            float smileTarget = _targetExpression == NpcExpression.Smile ? 100f : 0f;
+            float frownTarget = _targetExpression == NpcExpression.Frown ? 100f : 0f;
+            float surprisedTarget = _targetExpression == NpcExpression.Surprised ? 100f : 0f;
+            float blendFactor = 1f - Mathf.Exp(-10f * safeDt);
+
+            _currentSmileWeight = Mathf.Lerp(_currentSmileWeight, smileTarget, blendFactor);
+            _currentFrownWeight = Mathf.Lerp(_currentFrownWeight, frownTarget, blendFactor);
+            _currentSurprisedWeight = Mathf.Lerp(_currentSurprisedWeight, surprisedTarget, blendFactor);
+
+            if (_targetExpression == NpcExpression.Surprised)
+            {
+                _blinkElapsed = -1f;
+                _currentBlinkWeight = Mathf.Lerp(_currentBlinkWeight, 0f, blendFactor);
+            }
+            else if (_blinkElapsed >= 0f)
+            {
+                _blinkElapsed += safeDt;
+                if (_blinkElapsed >= BlinkTotalSeconds)
+                {
+                    _blinkElapsed = -1f;
+                    _currentBlinkWeight = 0f;
+                    _nextBlinkCountdown = Random.Range(2.8f, 5.5f);
+                }
+                else if (_blinkElapsed < BlinkCloseSeconds)
+                {
+                    _currentBlinkWeight = Mathf.Lerp(0f, 100f, _blinkElapsed / BlinkCloseSeconds);
+                }
+                else
+                {
+                    float openT = (_blinkElapsed - BlinkCloseSeconds) / BlinkOpenSeconds;
+                    _currentBlinkWeight = Mathf.Lerp(100f, 0f, openT);
+                }
+            }
+            else
+            {
+                _nextBlinkCountdown -= safeDt;
+                if (_nextBlinkCountdown <= 0f)
+                {
+                    _blinkElapsed = 0f;
+                }
+                _currentBlinkWeight = 0f;
+            }
+
+            ApplyAllFacialBlendShapes();
+        }
+
+        private void ApplyAllFacialBlendShapes()
+        {
+            if (_skinnedMesh == null)
+            {
+                return;
+            }
+            if (_mouthOpenIndex >= 0)
+            {
+                _skinnedMesh.SetBlendShapeWeight(_mouthOpenIndex, _currentMouthWeight);
+            }
+            if (_blinkIndex >= 0)
+            {
+                _skinnedMesh.SetBlendShapeWeight(_blinkIndex, _currentBlinkWeight);
+            }
+            if (_smileIndex >= 0)
+            {
+                _skinnedMesh.SetBlendShapeWeight(_smileIndex, _currentSmileWeight);
+            }
+            if (_frownIndex >= 0)
+            {
+                _skinnedMesh.SetBlendShapeWeight(_frownIndex, _currentFrownWeight);
+            }
+            if (_surprisedIndex >= 0)
+            {
+                _skinnedMesh.SetBlendShapeWeight(_surprisedIndex, _currentSurprisedWeight);
+            }
+        }
+
         private void Update()
         {
             bool playing = _voiceSource != null && _voiceSource.isPlaying;
             CheckVoiceCompletionTransition(playing);
 
-            if (_skinnedMesh == null || _mouthOpenIndex < 0)
+            if (_skinnedMesh == null)
             {
                 return;
             }
 
-            if (playing)
+            if (_mouthOpenIndex >= 0)
             {
-                _voiceSource.GetOutputData(_audioSampleWindow, 0);
-                _currentMouthWeight = ComputeMouthOpenWeight(_audioSampleWindow, _currentMouthWeight, Time.deltaTime);
-            }
-            else
-            {
-                _currentMouthWeight = ComputeMouthOpenWeight(null, _currentMouthWeight, Time.deltaTime);
+                if (playing)
+                {
+                    _voiceSource.GetOutputData(_audioSampleWindow, 0);
+                    _currentMouthWeight = ComputeMouthOpenWeight(_audioSampleWindow, _currentMouthWeight, Time.deltaTime);
+                }
+                else
+                {
+                    _currentMouthWeight = ComputeMouthOpenWeight(null, _currentMouthWeight, Time.deltaTime);
+                }
             }
 
-            _skinnedMesh.SetBlendShapeWeight(_mouthOpenIndex, _currentMouthWeight);
+            StepFacialAnimation(Time.deltaTime);
         }
     }
 }

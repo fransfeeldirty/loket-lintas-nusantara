@@ -19,6 +19,10 @@ namespace LoketNusantara.Core
         public bool hasCompletedOnboarding;
         public int totalShiftsCompleted;
         public float highestShiftAverage;
+        public int endlessSessionsCompleted;
+        public int endlessBestGuestsServed;
+        public int endlessBestStreak;
+        public float endlessBestAverage;
         public List<TribeBestRecord> tribeRecords = new List<TribeBestRecord>();
     }
 
@@ -132,6 +136,53 @@ namespace LoketNusantara.Core
             }
 
             return newRecordTribes;
+        }
+
+        public static bool RecordEndlessSession(
+            PlayerProgressData data,
+            int guestsServed,
+            int bestStreak,
+            float averageScore)
+        {
+            if (data == null)
+            {
+                return false;
+            }
+
+            bool isNewRecord = data.endlessSessionsCompleted == 0;
+            data.endlessSessionsCompleted++;
+
+            int safeGuests = Mathf.Max(0, guestsServed);
+            int safeStreak = Mathf.Max(0, bestStreak);
+            float safeAvg = Mathf.Clamp(averageScore, 0f, 100f);
+
+            if (safeGuests > data.endlessBestGuestsServed)
+            {
+                data.endlessBestGuestsServed = safeGuests;
+                isNewRecord = true;
+            }
+            if (safeStreak > data.endlessBestStreak)
+            {
+                data.endlessBestStreak = safeStreak;
+                isNewRecord = true;
+            }
+            if (safeAvg > data.endlessBestAverage)
+            {
+                data.endlessBestAverage = safeAvg;
+                isNewRecord = true;
+            }
+
+            return isNewRecord;
+        }
+
+        public static string FormatEndlessRecordSummary(PlayerProgressData data)
+        {
+            if (data == null || data.endlessSessionsCompleted <= 0)
+            {
+                return "Rekor Lembur: Belum ada rekor. Selesaikan 1 sesi lembur untuk mencatat rekor.";
+            }
+
+            return $"Rekor Lembur: {data.endlessBestGuestsServed} Tamu  |  Streak Terbaik: x{data.endlessBestStreak}  |  Rata-rata: {data.endlessBestAverage:F1}%";
         }
 
         public static int GetBestScore(PlayerProgressData data, string tribeId)

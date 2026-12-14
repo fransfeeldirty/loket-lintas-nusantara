@@ -120,8 +120,20 @@ namespace LoketNusantara.Editor
                 string assetPath = pngPath.Replace('\\', '/');
                 if (AssetImporter.GetAtPath(assetPath) is TextureImporter texImporter)
                 {
-                    texImporter.textureType = TextureImporterType.Default;
-                    texImporter.sRGBTexture = true;
+                    bool isNormal = assetPath.EndsWith("_Normal.png", StringComparison.OrdinalIgnoreCase);
+                    bool isAo = assetPath.EndsWith("_AO.png", StringComparison.OrdinalIgnoreCase);
+
+                    if (isNormal)
+                    {
+                        texImporter.textureType = TextureImporterType.NormalMap;
+                        texImporter.sRGBTexture = false;
+                    }
+                    else
+                    {
+                        texImporter.textureType = TextureImporterType.Default;
+                        texImporter.sRGBTexture = !isAo;
+                    }
+
                     texImporter.maxTextureSize = 2048;
                     texImporter.SaveAndReimport();
                 }
@@ -237,16 +249,17 @@ namespace LoketNusantara.Editor
 
             var roomMaterials = new Dictionary<string, Material>(StringComparer.Ordinal)
             {
-                ["M_Wood_Teak"] = CreateOrUpdateSolidMaterial("M_Wood_Teak", new Color(0.46f, 0.27f, 0.14f), 0.35f, 0f),
-                ["M_Wood_Dark"] = CreateOrUpdateSolidMaterial("M_Wood_Dark", new Color(0.20f, 0.12f, 0.08f), 0.30f, 0f),
-                ["M_Metal_Brass"] = CreateOrUpdateSolidMaterial("M_Metal_Brass", new Color(0.82f, 0.66f, 0.28f), 0.72f, 0.85f),
-                ["M_Metal_DarkSteel"] = CreateOrUpdateSolidMaterial("M_Metal_DarkSteel", new Color(0.18f, 0.20f, 0.22f), 0.55f, 0.75f),
-                ["M_Chair_Leather"] = CreateOrUpdateSolidMaterial("M_Chair_Leather", new Color(0.24f, 0.15f, 0.12f), 0.40f, 0f),
-                ["M_Room_Wall"] = CreateOrUpdateSolidMaterial("M_Room_Wall", new Color(0.84f, 0.79f, 0.70f), 0.15f, 0f),
-                ["M_Room_Wainscot"] = CreateOrUpdateSolidMaterial("M_Room_Wainscot", new Color(0.35f, 0.22f, 0.13f), 0.28f, 0f),
-                ["M_Room_Floor"] = CreateOrUpdateSolidMaterial("M_Room_Floor", new Color(0.56f, 0.49f, 0.40f), 0.32f, 0f),
-                ["M_Room_Ceiling"] = CreateOrUpdateSolidMaterial("M_Room_Ceiling", new Color(0.90f, 0.88f, 0.83f), 0.10f, 0f),
-                ["M_Nameplate_Face"] = CreateOrUpdateSolidMaterial("M_Nameplate_Face", new Color(0.12f, 0.09f, 0.07f), 0.45f, 0.2f),
+                ["M_Wood_Teak"] = CreateOrUpdateRoomPbrMaterial("M_Wood_Teak", new Color(0.46f, 0.27f, 0.14f), 0.35f, 0f),
+                ["M_Wood_Dark"] = CreateOrUpdateRoomPbrMaterial("M_Wood_Dark", new Color(0.20f, 0.12f, 0.08f), 0.30f, 0f),
+                ["M_Metal_Brass"] = CreateOrUpdateRoomPbrMaterial("M_Metal_Brass", new Color(0.82f, 0.66f, 0.28f), 0.72f, 0.85f),
+                ["M_Metal_DarkSteel"] = CreateOrUpdateRoomPbrMaterial("M_Metal_DarkSteel", new Color(0.18f, 0.20f, 0.22f), 0.55f, 0.75f),
+                ["M_Chair_Leather"] = CreateOrUpdateRoomPbrMaterial("M_Chair_Leather", new Color(0.24f, 0.15f, 0.12f), 0.40f, 0f),
+                ["M_Room_Wall"] = CreateOrUpdateRoomPbrMaterial("M_Room_Wall", new Color(0.84f, 0.79f, 0.70f), 0.15f, 0f),
+                ["M_Room_Wainscot"] = CreateOrUpdateRoomPbrMaterial("M_Room_Wainscot", new Color(0.35f, 0.22f, 0.13f), 0.28f, 0f),
+                ["M_Room_Floor"] = CreateOrUpdateRoomPbrMaterial("M_Room_Floor", new Color(0.56f, 0.49f, 0.40f), 0.32f, 0f),
+                ["M_Room_Ceiling"] = CreateOrUpdateRoomPbrMaterial("M_Room_Ceiling", new Color(0.90f, 0.88f, 0.83f), 0.10f, 0f),
+                ["M_OfficeProps_Atlas"] = CreateOrUpdateRoomPbrMaterial("M_OfficeProps_Atlas", new Color(0.75f, 0.68f, 0.56f), 0.32f, 0f),
+                ["M_Nameplate_Face"] = CreateOrUpdateRoomPbrMaterial("M_Nameplate_Face", new Color(0.12f, 0.09f, 0.07f), 0.45f, 0.2f),
                 ["M_PanoramaDynamic"] = CreateOrUpdateSolidMaterial("M_PanoramaDynamic", Color.white, 0.12f, 0f),
                 ["M_IndicatorBulb_Desk"] = CreateOrUpdateEmissiveMaterial("M_IndicatorBulb_Desk", new Color(0.98f, 0.93f, 0.80f), new Color(0.65f, 0.58f, 0.42f)),
                 ["M_IndicatorBulb_Door"] = CreateOrUpdateEmissiveMaterial("M_IndicatorBulb_Door", new Color(0.98f, 0.93f, 0.80f), new Color(0.65f, 0.58f, 0.42f))
@@ -282,11 +295,13 @@ namespace LoketNusantara.Editor
         {
             string fbxPath = $"{TargetFbxDir}/NPC_{tribe}.fbx";
             string texPath = $"{TargetFbxDir}/NPC_{tribe}_BaseColor.png";
+            string normalPath = $"{TargetFbxDir}/NPC_{tribe}_Normal.png";
+            string aoPath = $"{TargetFbxDir}/NPC_{tribe}_AO.png";
             string prefabPath = $"Assets/Prefabs/NPCs/NPC_{tribe}.prefab";
 
             GameObject sourceModel = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
             Avatar modelAvatar = LoadSubAssetAvatar(fbxPath);
-            Material mat = CreateOrUpdateTexturedMaterial($"M_NPC_{tribe}", texPath, smoothness: 0.22f);
+            Material mat = CreateOrUpdateTexturedMaterial($"M_NPC_{tribe}", texPath, smoothness: 0.22f, normalAssetPath: normalPath, aoAssetPath: aoPath);
 
             GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(sourceModel);
             PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
@@ -366,7 +381,36 @@ namespace LoketNusantara.Editor
             return null;
         }
 
-        private static Material CreateOrUpdateTexturedMaterial(string matName, string texAssetPath, float smoothness)
+        public static Material CreateOrUpdateRoomPbrMaterial(string matName, Color fallbackColor, float smoothness, float metallic)
+        {
+            Material mat = CreateOrUpdateSolidMaterial(matName, fallbackColor, smoothness, metallic);
+            string baseColorPath = $"{TargetFbxDir}/{matName}_BaseColor.png";
+            string normalPath = $"{TargetFbxDir}/{matName}_Normal.png";
+            string aoPath = $"{TargetFbxDir}/{matName}_AO.png";
+
+            Texture2D baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>(baseColorPath);
+            if (baseTex != null)
+            {
+                mat.color = Color.white;
+                mat.mainTexture = baseTex;
+            }
+            else
+            {
+                mat.mainTexture = null;
+                mat.color = fallbackColor;
+            }
+
+            ApplyOptionalNormalAndAo(mat, normalPath, aoPath);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material CreateOrUpdateTexturedMaterial(
+            string matName,
+            string texAssetPath,
+            float smoothness,
+            string normalAssetPath = null,
+            string aoAssetPath = null)
         {
             string path = $"{TargetMaterialsDir}/{matName}.mat";
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -379,8 +423,41 @@ namespace LoketNusantara.Editor
             mat.color = Color.white;
             mat.mainTexture = tex;
             mat.SetFloat("_Glossiness", smoothness);
+            ApplyOptionalNormalAndAo(mat, normalAssetPath, aoAssetPath);
             EditorUtility.SetDirty(mat);
             return mat;
+        }
+
+        private static void ApplyOptionalNormalAndAo(Material mat, string normalAssetPath, string aoAssetPath)
+        {
+            if (mat == null)
+            {
+                return;
+            }
+
+            Texture2D normalTex = !string.IsNullOrEmpty(normalAssetPath)
+                ? AssetDatabase.LoadAssetAtPath<Texture2D>(normalAssetPath)
+                : null;
+            if (normalTex != null)
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", normalTex);
+                mat.SetFloat("_BumpScale", 1.0f);
+            }
+            else
+            {
+                mat.DisableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", null);
+            }
+
+            Texture2D aoTex = !string.IsNullOrEmpty(aoAssetPath)
+                ? AssetDatabase.LoadAssetAtPath<Texture2D>(aoAssetPath)
+                : null;
+            mat.SetTexture("_OcclusionMap", aoTex);
+            if (aoTex != null)
+            {
+                mat.SetFloat("_OcclusionStrength", 1.0f);
+            }
         }
 
         private static Material CreateOrUpdateSolidMaterial(string matName, Color color, float smoothness, float metallic)

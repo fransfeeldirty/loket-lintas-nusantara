@@ -69,6 +69,60 @@ namespace LoketNusantara.Core
             return result;
         }
 
+        public void AppendNextCycle(
+            List<ShiftGuestAssignment> queue,
+            IReadOnlyList<TribeProfile> pool,
+            int? seed = null)
+        {
+            if (queue == null)
+            {
+                throw new ArgumentNullException(nameof(queue));
+            }
+            if (pool == null || pool.Count == 0)
+            {
+                throw new ArgumentException("Tribe pool must contain at least one TribeProfile.", nameof(pool));
+            }
+
+            var rng = seed.HasValue ? new Random(seed.Value) : new Random();
+            var working = new List<TribeProfile>(pool.Count);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (pool[i] != null)
+                {
+                    working.Add(pool[i]);
+                }
+            }
+            if (working.Count == 0)
+            {
+                throw new ArgumentException("Tribe pool contains only null entries.", nameof(pool));
+            }
+
+            for (int i = working.Count - 1; i > 0; i--)
+            {
+                int swapIdx = rng.Next(i + 1);
+                (working[i], working[swapIdx]) = (working[swapIdx], working[i]);
+            }
+
+            if (queue.Count > 0 && working.Count > 1)
+            {
+                string previousTribeId = queue[queue.Count - 1].Tribe != null
+                    ? queue[queue.Count - 1].Tribe.tribeId
+                    : null;
+                if (!string.IsNullOrEmpty(previousTribeId) &&
+                    string.Equals(working[0].tribeId, previousTribeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    (working[0], working[working.Count - 1]) = (working[working.Count - 1], working[0]);
+                }
+            }
+
+            for (int i = 0; i < working.Count; i++)
+            {
+                TribeProfile tribe = working[i];
+                PhraseEntry phrase = PickNonRepeatingPhrase(tribe, rng);
+                queue.Add(new ShiftGuestAssignment(tribe, phrase));
+            }
+        }
+
         private PhraseEntry PickNonRepeatingPhrase(TribeProfile tribe, Random rng)
         {
             List<PhraseEntry> phrases = tribe.challengePhrases;

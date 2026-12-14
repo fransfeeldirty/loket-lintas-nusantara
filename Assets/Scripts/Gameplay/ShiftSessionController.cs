@@ -47,10 +47,15 @@ namespace LoketNusantara.Gameplay
         private int _currentGuestIndex = -1;
         private int _shiftGenerationId;
         private bool _isShiftActive;
+        private bool _isEndlessMode;
         private bool _isTransitioningGuest;
         private bool _isEvaluating;
         private int _selectedDeviceIdx;
         private bool _hudEventsWired;
+
+        public bool IsEndlessMode => _isEndlessMode;
+        public int CurrentStreak => _scoreCalculator != null ? _scoreCalculator.CurrentStreak : 0;
+        public int BestStreak => _scoreCalculator != null ? _scoreCalculator.BestStreak : 0;
 
         public TribeProfile CurrentTribe =>
             (_isShiftActive && _currentGuestIndex >= 0 && _currentGuestIndex < _activeQueue.Count)
@@ -172,6 +177,7 @@ namespace LoketNusantara.Gameplay
             _hudEventsWired = true;
 
             hudView.OnStartShiftRequested += HandleStartShiftMenuAction;
+            hudView.OnStartEndlessRequested += () => StartEndlessShift();
             hudView.OnReplayStoryRequested += StartStoryOnboarding;
             hudView.OnSkipIntroVideoRequested += HandleSkipOrCompleteIntroVideo;
             hudView.OnOpenDialectHandbookRequested += OpenDialectHandbook;
@@ -527,12 +533,23 @@ namespace LoketNusantara.Gameplay
 
         public void StartNewShift(int? seed = null)
         {
+            StartShiftInternal(isEndlessMode: false, seed: seed);
+        }
+
+        public void StartEndlessShift(int? seed = null)
+        {
+            StartShiftInternal(isEndlessMode: true, seed: seed);
+        }
+
+        private void StartShiftInternal(bool isEndlessMode, int? seed)
+        {
             StopAllCoroutines();
             StopPreviewAudio();
             StopIntroVideoPlayback();
             StopVoiceComparisonAndReplay();
             _voiceReplayBuffer.ResetShift();
             _shiftGenerationId++;
+            _isEndlessMode = isEndlessMode;
             _isTransitioningGuest = false;
             _isEvaluating = false;
             CancelMicrophoneRecordingCleanly();
@@ -559,10 +576,11 @@ namespace LoketNusantara.Gameplay
             if (hudView != null)
             {
                 hudView.ResetShiftBadges();
+                hudView.SetEndlessMode(isEndlessMode, 0);
                 hudView.ShowGameplayHud();
             }
 
-            _scoreCalculator = new ShiftScoreCalculator(GuestsPerShift);
+            _scoreCalculator = new ShiftScoreCalculator(GuestsPerShift, isEndlessMode: isEndlessMode);
             _activeQueue = _deckManager.BuildShiftQueue(tribePool, GuestsPerShift, seed);
             _currentGuestIndex = -1;
             _isShiftActive = true;
@@ -711,6 +729,7 @@ namespace LoketNusantara.Gameplay
             if (npcActor != null)
             {
                 npcActor.StopVoiceAndReturnToIdle();
+                npcActor.SetExpression(NpcExpression.Neutral, 0f);
             }
 
             AudioClip clip = _voiceReplayBuffer.GetOrCreateCurrentGuestClip();
@@ -850,6 +869,7 @@ namespace LoketNusantara.Gameplay
             if (npcActor != null)
             {
                 npcActor.StopVoiceAndReturnToIdle();
+                npcActor.SetExpression(NpcExpression.Neutral, 0f);
             }
             StopVoiceComparisonAndReplay();
             if (hudView != null)
@@ -980,7 +1000,34 @@ namespace LoketNusantara.Gameplay
 
             if (hudView != null)
             {
-                hudView.UpdatePatienceAndSp(_scoreCalculator.CurrentGuestPatience, _scoreCalculator.SpCount);
+                hudView.UpdatePatienceAndSp(
+                    _scoreCalculator.CurrentGuestPatience,
+                    _scoreCalculator.SpCount,
+                    _isEndlessMode ? _scoreCalculator.CurrentStreak : -1);
+            }
+
+            if (npcActor != null)
+            {
+                npcActor.SetReactionForEvaluation(
+                    result.FinalScore,
+                    result.Passed,
+                    spIssued: outcome == AttemptOutcome.GuestWalkedOutSpIssued);
+            }
+
+            if (cameraRig != null)
+            {
+                if (outcome == AttemptOutcome.GuestPassed && result.FinalScore >= 90)
+                {
+                    cameraRig.TriggerReactionPunch(CameraReactionKind.PerfectPraise);
+                }
+                else if (outcome == AttemptOutcome.GuestWalkedOutSpIssued)
+                {
+                    cameraRig.TriggerReactionPunch(CameraReactionKind.WarningStamp);
+                }
+                else if (!result.Passed && result.FinalScore < 45)
+                {
+                    cameraRig.TriggerReactionPunch(CameraReactionKind.RoastShock);
+                }
             }
 
             if (outcome == AttemptOutcome.GuestPassed)
@@ -1105,11 +1152,33 @@ namespace LoketNusantara.Gameplay
             {
                 _isShiftActive = false;
                 ShiftReport report = _scoreCalculator.BuildReport();
-                RecordAndPersistShiftProgress(report);
-                if (hudView != null)
+                if (_isEndlessMode)
                 {
-                    hudView.ShowGameOver(report);
-                    hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
+                    if (_progressData == null)
+                    {
+                        _progressData = LocalProgressStore.Load();
+                    }
+                    bool isNewEndlessRecord = LocalProgressStore.RecordEndlessSession(
+                        _progressData,
+                        _scoreCalculator.PassedGuestCount,
+                        _scoreCalculator.BestStreak,
+                        report.AverageScore);
+                    RecordAndPersistShiftProgress(report);
+                    if (hudView != null)
+                    {
+                        hudView.UpdateEndlessRecordSummary(_progressData);
+                        hudView.ShowEndlessReport(report, _scoreCalculator.PassedGuestCount, _scoreCalculator.BestStreak, isNewEndlessRecord);
+                        hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
+                    }
+                }
+                else
+                {
+                    RecordAndPersistShiftProgress(report);
+                    if (hudView != null)
+                    {
+                        hudView.ShowGameOver(report);
+                        hudView.SetReportHighlightAvailable(_voiceReplayBuffer.HasHighlightClip, _voiceReplayBuffer.HighlightCaption);
+                    }
                 }
                 return;
             }
@@ -1148,6 +1217,11 @@ namespace LoketNusantara.Gameplay
         private void AdvanceToNextGuest()
         {
             _currentGuestIndex++;
+            if (_isEndlessMode && _currentGuestIndex >= _activeQueue.Count && tribePool != null && tribePool.Length > 0)
+            {
+                _deckManager.AppendNextCycle(_activeQueue, tribePool);
+            }
+
             if (_currentGuestIndex >= _activeQueue.Count)
             {
                 _isShiftActive = false;
@@ -1163,6 +1237,10 @@ namespace LoketNusantara.Gameplay
 
             StopVoiceComparisonAndReplay();
             _voiceReplayBuffer.ClearCurrentGuest();
+            if (npcActor != null)
+            {
+                npcActor.SetExpression(NpcExpression.Neutral, 0f);
+            }
 
             ShiftGuestAssignment current = _activeQueue[_currentGuestIndex];
             if (roomStage != null)
@@ -1348,6 +1426,7 @@ namespace LoketNusantara.Gameplay
             bool vad = _micService != null && _micService.AutoVadEnabled;
             bool redMotion = cameraRig != null && cameraRig.ReducedMotion;
             hudView.UpdateMicrophoneSummary(dev, hasMic, vad, redMotion);
+            hudView.UpdateEndlessRecordSummary(_progressData);
         }
 
         private void Update()

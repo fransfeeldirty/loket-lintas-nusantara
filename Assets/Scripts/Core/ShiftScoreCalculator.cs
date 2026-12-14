@@ -79,21 +79,27 @@ namespace LoketNusantara.Core
         public const int MaxSpBeforeFired = 3;
 
         private readonly int _guestsPerShift;
+        private readonly bool _isEndlessMode;
         private readonly List<GuestShiftEntry> _guestResults = new List<GuestShiftEntry>();
 
         public int CurrentGuestPatience { get; private set; } = MaxPatiencePerGuest;
         public int SpCount { get; private set; }
         public int CompletedGuestCount => _guestResults.Count;
+        public int PassedGuestCount { get; private set; }
+        public int CurrentStreak { get; private set; }
+        public int BestStreak { get; private set; }
+        public bool IsEndlessMode => _isEndlessMode;
         public bool IsFired => SpCount >= MaxSpBeforeFired;
-        public bool IsShiftOver => IsFired || _guestResults.Count >= _guestsPerShift;
+        public bool IsShiftOver => IsFired || (!_isEndlessMode && _guestResults.Count >= _guestsPerShift);
 
-        public ShiftScoreCalculator(int guestsPerShift = 6)
+        public ShiftScoreCalculator(int guestsPerShift = 6, bool isEndlessMode = false)
         {
             if (guestsPerShift <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(guestsPerShift));
             }
             _guestsPerShift = guestsPerShift;
+            _isEndlessMode = isEndlessMode;
         }
 
         public AttemptOutcome RecordAttempt(string tribeDisplayName, int score, int passThreshold = 65)
@@ -115,6 +121,12 @@ namespace LoketNusantara.Core
             if (clamped >= passThreshold)
             {
                 _guestResults.Add(new GuestShiftEntry(safeId, displayName, clamped, passed: true));
+                PassedGuestCount++;
+                CurrentStreak++;
+                if (CurrentStreak > BestStreak)
+                {
+                    BestStreak = CurrentStreak;
+                }
                 CurrentGuestPatience = MaxPatiencePerGuest;
                 return AttemptOutcome.GuestPassed;
             }
@@ -123,6 +135,7 @@ namespace LoketNusantara.Core
             if (CurrentGuestPatience <= 0)
             {
                 SpCount++;
+                CurrentStreak = 0;
                 _guestResults.Add(new GuestShiftEntry(safeId, displayName, 0, passed: false));
                 CurrentGuestPatience = MaxPatiencePerGuest;
                 return AttemptOutcome.GuestWalkedOutSpIssued;
@@ -170,9 +183,16 @@ namespace LoketNusantara.Core
                 }
             }
 
-            int divisor = IsFired ? _guestResults.Count : _guestsPerShift;
+            int divisor = (IsFired || _isEndlessMode) ? _guestResults.Count : _guestsPerShift;
             float avg = sum / Mathf.Max(1, divisor);
             ShiftRank rank = EvaluateRank(avg, SpCount);
+
+            string headline = _isEndlessMode
+                ? "LAPORAN MODE LEMBUR (SP 3)"
+                : GetSkHeadline(rank, IsFired);
+            string narrative = _isEndlessMode
+                ? $"Pak Kepala Balai mencatat ketahananmu di Mode Lembur: {PassedGuestCount} tamu berhasil disahkan dengan streak tertinggi x{BestStreak}!"
+                : GetEpilogueNarrative(rank, IsFired);
 
             return new ShiftReport(
                 avg,
@@ -180,8 +200,8 @@ namespace LoketNusantara.Core
                 IsFired,
                 rank,
                 GetRankTitle(rank),
-                GetSkHeadline(rank, IsFired),
-                GetEpilogueNarrative(rank, IsFired),
+                headline,
+                narrative,
                 bestTribe,
                 stiffestTribe,
                 _guestResults.AsReadOnly());

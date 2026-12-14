@@ -58,10 +58,14 @@ namespace LoketNusantara.Gameplay
         private Text _pushToTalkLabel;
 
         private Text _mainMenuMicStatusText;
+        private Text _mainMenuEndlessRecordText;
         private RectTransform _mainMenuMicMeterFill;
         private Button _mainMenuRecheckMicButton;
         private Button _mainMenuReplayStoryButton;
         private Button _startShiftButton;
+        private Button _startEndlessButton;
+        private bool _isEndlessHudMode;
+        private bool _isShowingEndlessReport;
 
         private Text _storyStepLabel;
         private Text _storyTitleText;
@@ -135,6 +139,8 @@ namespace LoketNusantara.Gameplay
 
         public Button PushToTalkButton => _pushToTalkButton;
         public Button ReplayExampleButton => _replayExampleButton;
+        public Button StartEndlessButton => _startEndlessButton;
+        public string MainMenuEndlessRecordText => _mainMenuEndlessRecordText != null ? _mainMenuEndlessRecordText.text : string.Empty;
         public bool IsSelfReplayButtonInteractable => _replaySelfButton != null && _replaySelfButton.interactable;
         public bool IsCompareVoicesButtonInteractable => _compareVoicesButton != null && _compareVoicesButton.interactable;
         public bool IsReportHighlightButtonVisible => _reportPlayHighlightButton != null && _reportPlayHighlightButton.gameObject.activeSelf;
@@ -144,6 +150,7 @@ namespace LoketNusantara.Gameplay
         public RectTransform MainMenuMicMeterBar => _mainMenuMicMeterFill;
 
         public event Action OnStartShiftRequested;
+        public event Action OnStartEndlessRequested;
         public event Action OnReplayStoryRequested;
         public event Action OnSkipIntroVideoRequested;
         public event Action OnOpenDialectHandbookRequested;
@@ -517,16 +524,19 @@ namespace LoketNusantara.Gameplay
                 CreateLabel("Title", _mainMenuPanel.transform, "LOKET LINTAS NUSANTARA", 42, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.94f));
             }
 
-            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Acak per Shift, Maksimal SP 2)", 18, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.70f), new Vector2(0.94f, 0.77f));
+            CreateLabel("Subtitle", _mainMenuPanel.transform, "Ujian Pelayanan Suara & Logat Daerah Indonesia (6 Tamu Reguler atau Mode Lembur)", 17, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.06f, 0.735f), new Vector2(0.94f, 0.785f));
 
-            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 17, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.63f), new Vector2(0.92f, 0.69f));
+            _mainMenuEndlessRecordText = CreateLabel("EndlessRecordSummary", _mainMenuPanel.transform, LocalProgressStore.FormatEndlessRecordSummary(null), 15, TextAnchor.MiddleCenter, LoketTheme.AccentAgedBrass, new Vector2(0.06f, 0.692f), new Vector2(0.94f, 0.735f));
+
+            _mainMenuMicStatusText = CreateLabel("MicStatus", _mainMenuPanel.transform, "Status Mikrofon: Memeriksa perangkat...", 17, TextAnchor.MiddleCenter, LoketTheme.TextWarmIvory, new Vector2(0.08f, 0.635f), new Vector2(0.92f, 0.69f));
 
             GameObject meterTrack = CreatePanel("MainMenuMicMeterTrack", _mainMenuPanel.transform, new Vector2(0.24f, 0.59f), new Vector2(0.76f, 0.625f), Vector2.zero, Vector2.zero, LoketTheme.ButtonSurfaceTeak);
             AddBrassBorder(meterTrack, 1f);
             GameObject meterFill = CreatePanel("MainMenuMicMeterFill", meterTrack.transform, Vector2.zero, new Vector2(0.08f, 1f), Vector2.zero, Vector2.zero, LoketTheme.AccentAgedBrass);
             _mainMenuMicMeterFill = meterFill.GetComponent<RectTransform>();
 
-            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Pelayanan", new Vector2(0.24f, 0.47f), new Vector2(0.76f, 0.56f), true, () => OnStartShiftRequested?.Invoke());
+            _startShiftButton = CreateAccessibleButton("BtnStartShift", _mainMenuPanel.transform, "Mulai Shift Reguler", new Vector2(0.24f, 0.47f), new Vector2(0.495f, 0.56f), true, () => OnStartShiftRequested?.Invoke());
+            _startEndlessButton = CreateAccessibleButton("BtnStartEndless", _mainMenuPanel.transform, "Mode Lembur (Endless)", new Vector2(0.505f, 0.47f), new Vector2(0.76f, 0.56f), false, () => OnStartEndlessRequested?.Invoke());
             Button handbookBtn = CreateAccessibleButton("BtnMainMenuHandbook", _mainMenuPanel.transform, "Buku Panduan Logat & Rekor", new Vector2(0.24f, 0.37f), new Vector2(0.50f, 0.44f), false, () => OnOpenDialectHandbookRequested?.Invoke());
             _mainMenuReplayStoryButton = CreateAccessibleButton("BtnReplayStory", _mainMenuPanel.transform, "Putar Ulang Cerita", new Vector2(0.51f, 0.37f), new Vector2(0.76f, 0.44f), false, () => OnReplayStoryRequested?.Invoke());
             Button settingsBtn = CreateAccessibleButton("BtnMenuSettings", _mainMenuPanel.transform, "Pengaturan Mikrofon & Kamera", new Vector2(0.24f, 0.26f), new Vector2(0.76f, 0.34f), false, () => RequestToggleSettings());
@@ -537,7 +547,8 @@ namespace LoketNusantara.Gameplay
             Color deepCrimson = new Color(0.478f, 0.094f, 0.106f, 1f);
 
             bool allApplied = panelSprite != null && logoSprite != null;
-            allApplied &= ApplyCustomButtonSprites(_startShiftButton, "BtnStartShift", darkInk);
+            allApplied &= ApplyCustomButtonSprites(_startShiftButton, "BtnStartShift", darkInk, new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), 17);
+            ApplyCustomButtonSprites(_startEndlessButton, "BtnReplayStory", darkInk, new Vector2(0.16f, 0.08f), new Vector2(0.94f, 0.92f), 16);
             allApplied &= ApplyCustomButtonSprites(handbookBtn, "BtnMainMenuHandbook", darkInk, new Vector2(0.14f, 0.08f), new Vector2(0.95f, 0.78f), 15);
             allApplied &= ApplyCustomButtonSprites(_mainMenuReplayStoryButton, "BtnReplayStory", darkInk, new Vector2(0.20f, 0.08f), new Vector2(0.95f, 0.92f), 16);
             allApplied &= ApplyCustomButtonSprites(settingsBtn, "BtnMenuSettings", LoketTheme.TextWarmIvory);
@@ -774,7 +785,17 @@ namespace LoketNusantara.Gameplay
             _reportPlayHighlightLabel = _reportPlayHighlightButton.GetComponentInChildren<Text>();
             _reportPlayHighlightButton.gameObject.SetActive(false);
 
-            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.38f, 0.05f), new Vector2(0.57f, 0.15f), true, () => OnStartShiftRequested?.Invoke());
+            _reportPlayAgainButton = CreateAccessibleButton("BtnPlayAgain", _reportOverlayPanel.transform, "Main Shift Baru (Acak Lagi)", new Vector2(0.38f, 0.05f), new Vector2(0.57f, 0.15f), true, () =>
+            {
+                if (_isShowingEndlessReport)
+                {
+                    OnStartEndlessRequested?.Invoke();
+                }
+                else
+                {
+                    OnStartShiftRequested?.Invoke();
+                }
+            });
             Button reportHandbookBtn = CreateAccessibleButton("BtnReportHandbook", _reportOverlayPanel.transform, "Buku Panduan Logat", new Vector2(0.585f, 0.05f), new Vector2(0.775f, 0.15f), false, () => OnOpenDialectHandbookRequested?.Invoke());
             Button backMenuBtn = CreateAccessibleButton("BtnBackMenu", _reportOverlayPanel.transform, "Menu Utama", new Vector2(0.79f, 0.05f), new Vector2(0.96f, 0.15f), false, () => OnReturnToMainMenuRequested?.Invoke());
 
@@ -1384,26 +1405,53 @@ namespace LoketNusantara.Gameplay
             }
         }
 
+        public void UpdateEndlessRecordSummary(PlayerProgressData progress)
+        {
+            if (_mainMenuEndlessRecordText != null)
+            {
+                _mainMenuEndlessRecordText.text = LocalProgressStore.FormatEndlessRecordSummary(progress);
+            }
+        }
+
+        public void SetEndlessMode(bool isEndless, int currentStreak = 0)
+        {
+            _isEndlessHudMode = isEndless;
+            if (isEndless)
+            {
+                UpdatePatienceAndSp(3, 0, currentStreak);
+            }
+        }
+
         public void SetGuestBadgeActive(int index)
         {
-            if (index < 0 || index >= _guestBadgeBgs.Length)
+            if (index < 0)
             {
                 return;
             }
-            if (_guestBadgeBgs[index] != null)
+            int slot = _isEndlessHudMode ? (index % _guestBadgeBgs.Length) : index;
+            if (slot < 0 || slot >= _guestBadgeBgs.Length)
             {
-                _guestBadgeBgs[index].color = LoketTheme.AccentAgedBrass;
+                return;
             }
-            if (_guestBadgeLabels[index] != null)
+            if (_guestBadgeBgs[slot] != null)
             {
-                _guestBadgeLabels[index].text = $"#{index + 1} AKTIF";
-                _guestBadgeLabels[index].color = LoketTheme.PanelSolidTeak;
+                _guestBadgeBgs[slot].color = LoketTheme.AccentAgedBrass;
+            }
+            if (_guestBadgeLabels[slot] != null)
+            {
+                _guestBadgeLabels[slot].text = $"#{index + 1} AKTIF";
+                _guestBadgeLabels[slot].color = LoketTheme.PanelSolidTeak;
             }
         }
 
         public void SetGuestBadgeResult(int index, string tribeId, int score, bool passed)
         {
-            if (index < 0 || index >= _guestBadgeBgs.Length)
+            if (index < 0)
+            {
+                return;
+            }
+            int slot = _isEndlessHudMode ? (index % _guestBadgeBgs.Length) : index;
+            if (slot < 0 || slot >= _guestBadgeBgs.Length)
             {
                 return;
             }
@@ -1411,14 +1459,14 @@ namespace LoketNusantara.Gameplay
                 ? $"#{index + 1}"
                 : tribeId.Substring(0, Mathf.Min(5, tribeId.Length)).ToUpperInvariant();
 
-            if (_guestBadgeBgs[index] != null)
+            if (_guestBadgeBgs[slot] != null)
             {
-                _guestBadgeBgs[index].color = passed ? LoketTheme.StampPassGreen : LoketTheme.StampFailRed;
+                _guestBadgeBgs[slot].color = passed ? LoketTheme.StampPassGreen : LoketTheme.StampFailRed;
             }
-            if (_guestBadgeLabels[index] != null)
+            if (_guestBadgeLabels[slot] != null)
             {
-                _guestBadgeLabels[index].text = passed ? $"{code} {score}%" : $"{code} SP";
-                _guestBadgeLabels[index].color = LoketTheme.TextWarmIvory;
+                _guestBadgeLabels[slot].text = passed ? $"{code} {score}%" : $"{code} SP";
+                _guestBadgeLabels[slot].color = LoketTheme.TextWarmIvory;
             }
         }
 
@@ -1472,7 +1520,7 @@ namespace LoketNusantara.Gameplay
             }
         }
 
-        public void UpdatePatienceAndSp(int patience, int spCount)
+        public void UpdatePatienceAndSp(int patience, int spCount, int endlessStreak = -1)
         {
             if (_topPatienceText != null)
             {
@@ -1480,7 +1528,9 @@ namespace LoketNusantara.Gameplay
             }
             if (_topSpText != null)
             {
-                _topSpText.text = $"SP: {spCount}/3";
+                _topSpText.text = (_isEndlessHudMode && endlessStreak >= 0)
+                    ? $"SP: {spCount}/3 | Streak: x{endlessStreak}"
+                    : $"SP: {spCount}/3";
             }
         }
 
@@ -1578,8 +1628,36 @@ namespace LoketNusantara.Gameplay
             ShowShiftReport(report, null);
         }
 
+        public void ShowEndlessReport(
+            ShiftReport report,
+            int passedGuests,
+            int bestStreak,
+            bool isNewEndlessRecord)
+        {
+            ShowShiftReport(report, null);
+            _isShowingEndlessReport = true;
+
+            Text playAgainLabel = _reportPlayAgainButton != null ? _reportPlayAgainButton.GetComponentInChildren<Text>() : null;
+            if (playAgainLabel != null)
+            {
+                playAgainLabel.text = "Main Lembur Lagi";
+            }
+
+            string recordTag = isNewEndlessRecord ? " [REKOR LEMBUR BARU!]" : string.Empty;
+            if (_reportRankText != null)
+            {
+                _reportRankText.text = $"Tamu Lulus: {passedGuests}  |  Streak Tertinggi: x{bestStreak}{recordTag}";
+            }
+        }
+
         public void ShowShiftReport(ShiftReport report, IReadOnlyList<string> newRecordTribeIds = null)
         {
+            _isShowingEndlessReport = false;
+            Text playAgainLabel = _reportPlayAgainButton != null ? _reportPlayAgainButton.GetComponentInChildren<Text>() : null;
+            if (playAgainLabel != null)
+            {
+                playAgainLabel.text = "Main Shift Baru (Acak Lagi)";
+            }
             HideAllPrimaryPanels();
             if (_reportPlayHighlightButton != null)
             {

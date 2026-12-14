@@ -24,8 +24,10 @@ namespace LoketNusantara.Editor
             Directory.CreateDirectory("Assets/Scenes");
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.45f, 0.39f, 0.33f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.48f, 0.40f);
+            RenderSettings.ambientEquatorColor = new Color(0.36f, 0.30f, 0.24f);
+            RenderSettings.ambientGroundColor = new Color(0.16f, 0.12f, 0.09f);
 
             var roomPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxAssetPipelineSetup.RoomPrefabPath);
             if (roomPrefab == null)
@@ -46,8 +48,36 @@ namespace LoketNusantara.Editor
             Vector3 toPlayerDir = roomStage.PlayerSideForwardDirection;
             float floorY = roomStage.FloorTopWorldY;
 
-            CreateCeilingLight("MainCeilingWarmLight", new Vector3(deskCenter.x, floorY + 2.45f, deskCenter.z), new Color(1.0f, 0.93f, 0.82f), range: 9f, intensity: 1.85f);
-            CreateCeilingLight("NpcFillLight", seatFloorPos + toPlayerDir * 0.45f + Vector3.up * 1.85f, new Color(1.0f, 0.95f, 0.88f), range: 5.5f, intensity: 1.10f);
+            CreateRoomPointLight(
+                "MainKeyWarmLight",
+                new Vector3(deskCenter.x + 0.85f, floorY + 2.35f, deskCenter.z) + toPlayerDir * 0.45f,
+                new Color(1.0f, 0.92f, 0.80f),
+                range: 9f,
+                intensity: 1.95f,
+                shadows: LightShadows.Soft);
+            CreateRoomPointLight(
+                "NpcFillSoftLight",
+                new Vector3(deskCenter.x - 1.15f, floorY + 1.85f, deskCenter.z) + toPlayerDir * 0.55f,
+                new Color(0.88f, 0.92f, 1.0f),
+                range: 6.5f,
+                intensity: 0.72f,
+                shadows: LightShadows.None);
+            CreateRoomPointLight(
+                "NpcRimGoldLight",
+                seatFloorPos - toPlayerDir * 0.65f + Vector3.up * 2.15f,
+                new Color(1.0f, 0.84f, 0.56f),
+                range: 4.8f,
+                intensity: 1.35f,
+                shadows: LightShadows.None);
+
+            var probeGo = new GameObject("RoomReflectionProbe", typeof(ReflectionProbe));
+            probeGo.transform.position = new Vector3(deskCenter.x, floorY + 1.45f, deskCenter.z);
+            var probe = probeGo.GetComponent<ReflectionProbe>();
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+            probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.OnAwake;
+            probe.resolution = 128;
+            probe.size = new Vector3(8f, 4.5f, 8f);
+            probe.intensity = 0.85f;
 
             var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener), typeof(DeskCameraRig));
             camGo.tag = "MainCamera";
@@ -139,7 +169,7 @@ namespace LoketNusantara.Editor
             BuildWindows64Release();
         }
 
-        private static void CreateCeilingLight(string name, Vector3 pos, Color color, float range, float intensity)
+        private static void CreateRoomPointLight(string name, Vector3 pos, Color color, float range, float intensity, LightShadows shadows)
         {
             var go = new GameObject(name, typeof(Light));
             go.transform.position = pos;
@@ -148,7 +178,7 @@ namespace LoketNusantara.Editor
             l.color = color;
             l.range = range;
             l.intensity = intensity;
-            l.shadows = LightShadows.Soft;
+            l.shadows = shadows;
         }
     }
 }
