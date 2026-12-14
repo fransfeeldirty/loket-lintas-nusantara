@@ -132,6 +132,12 @@ namespace LoketNusantara.Editor
             PlayerSettings.defaultScreenHeight = 1080;
             PlayerSettings.resizableWindow = true;
 
+            var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/MainMenu/GameIcon_1024.png");
+            if (appIcon != null)
+            {
+                PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Standalone, new[] { appIcon }, IconKind.Application);
+            }
+
             AssetDatabase.SaveAssets();
             Debug.Log($"[LoketNusantara] Built and saved {MainScenePath}");
         }
